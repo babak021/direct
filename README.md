@@ -90,6 +90,7 @@ direct-panel status                    containers + panel address
 direct-panel logs [web|worker|wa|db|caddy]
 direct-panel update [--check|--force|--rollback]
 direct-panel backup [file]             database + media + WhatsApp session + keys -> one file
+direct-panel backup-key                create the backup encryption key (private half shown once)
 direct-panel restore <file>            restore (a safety copy of the current state is made first)
 direct-panel uninstall [--purge]       remove the panel (see below)
 ```
@@ -102,7 +103,9 @@ To publish a release: raise the number in `VERSION` (e.g. `5.0.0.2`) and push. C
 
 ### Backup and restore
 
-`direct-panel backup` writes one `.tgz` (default folder `/root/direct-panel-backups`, mode 600). It contains your **secrets and the WhatsApp session**: store it somewhere private. `direct-panel restore FILE` replaces the database, media and WhatsApp session, keeps the file's encryption key so stored API keys stay readable, and re-registers the Zernio webhook. Move to a new server: install, then restore.
+**Encrypt backups (do this once):** `direct-panel backup-key` creates a key pair, stores only the public half in `.env` and shows the **private key once**. Save it off the server (password manager or paper). From then on every backup (`direct-panel backup`, the pre-update database dump, the final uninstall backup) is AES-256-GCM encrypted (`.tgz.enc`); a stolen server or file cannot be read, and without the private key no backup can be restored. `restore` asks for the key with hidden input (or reads `DIRECT_BACKUP_KEY`). Without a key, backups are written unencrypted with a warning.
+
+`direct-panel backup` writes one file (default folder `/root/direct-panel-backups`, mode 600). It contains your **secrets and the WhatsApp session**: store it somewhere private. `direct-panel restore FILE` replaces the database, media and WhatsApp session, keeps the file's encryption key so stored API keys stay readable, and re-registers the Zernio webhook. Move to a new server: install, then restore.
 
 Only campaigns (not people/messages)? **Settings → Backup & transfer** exports/imports a JSON file between panels.
 
@@ -262,6 +265,7 @@ direct-panel status                    وضعیت کانتینرها و آدرس
 direct-panel logs [web|worker|wa|db|caddy]
 direct-panel update [--check|--force|--rollback]
 direct-panel backup [file]             دیتابیس + رسانه + نشست واتس‌اپ + کلیدها ← یک فایل
+direct-panel backup-key                ساخت کلید رمزنگاری پشتیبان (کلید خصوصی یک‌بار نمایش داده می‌شود)
 direct-panel restore <file>            بازیابی (ابتدا از وضعیت فعلی یک نسخهٔ ایمنی گرفته می‌شود)
 direct-panel uninstall [--purge]       حذف پنل (پایین‌تر توضیح داده شده)
 ```
@@ -274,7 +278,9 @@ direct-panel uninstall [--purge]       حذف پنل (پایین‌تر توضی
 
 ### پشتیبان و بازیابی
 
-`direct-panel backup` یک فایل `.tgz` می‌سازد (پوشهٔ پیش‌فرض `/root/direct-panel-backups`، دسترسی ۶۰۰). این فایل **کلیدها و نشست واتس‌اپ** را دارد؛ جای خصوصی نگه دارید. `direct-panel restore FILE` دیتابیس، رسانه و نشست واتس‌اپ را جایگزین می‌کند، کلید رمزنگاری همان فایل را نگه می‌دارد تا کلیدهای ذخیره‌شده خوانا بمانند و وبهوک زرنیو را دوباره ثبت می‌کند. انتقال به سرور جدید: نصب، سپس بازیابی.
+**رمزنگاری پشتیبان (یک‌بار انجام دهید):** `direct-panel backup-key` یک جفت کلید می‌سازد؛ فقط نیمهٔ عمومی در `.env` ذخیره می‌شود و **کلید خصوصی فقط یک‌بار** نمایش داده می‌شود. آن را بیرون از سرور نگه دارید (مدیر رمز یا کاغذ). از آن به بعد همهٔ پشتیبان‌ها (`direct-panel backup`، پشتیبان دیتابیس قبل از به‌روزرسانی، پشتیبان نهایی حذف) با AES-256-GCM رمز می‌شوند (`.tgz.enc`)؛ سرور یا فایل دزدیده‌شده خوانا نیست و بدون کلید خصوصی هیچ پشتیبانی بازیابی نمی‌شود. `restore` کلید را پنهان می‌پرسد (یا از `DIRECT_BACKUP_KEY` می‌خواند). بدون کلید، پشتیبان رمزنشده و با هشدار ساخته می‌شود.
+
+`direct-panel backup` یک فایل می‌سازد (پوشهٔ پیش‌فرض `/root/direct-panel-backups`، دسترسی ۶۰۰). این فایل **کلیدها و نشست واتس‌اپ** را دارد؛ جای خصوصی نگه دارید. `direct-panel restore FILE` دیتابیس، رسانه و نشست واتس‌اپ را جایگزین می‌کند، کلید رمزنگاری همان فایل را نگه می‌دارد تا کلیدهای ذخیره‌شده خوانا بمانند و وبهوک زرنیو را دوباره ثبت می‌کند. انتقال به سرور جدید: نصب، سپس بازیابی.
 
 فقط کمپین‌ها (نه افراد و پیام‌ها)؟ **تنظیمات ← پشتیبان و انتقال**: خروجی و ورودی JSON بین پنل‌ها.
 
