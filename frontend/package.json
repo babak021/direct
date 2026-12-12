@@ -1,2 +1,2 @@
 {"name":"studio-editor","private":true,"scripts":{"build":"esbuild editor.js --bundle --splitting --format=esm --minify --outdir=../static/js/studio --entry-names=[name]"},
- "dependencies":{"mediabunny":"1.66.7","@mediabunny/aac-encoder":"1.66.7"},"devDependencies":{"esbuild":"*"}}
+ "dependencies":{"mediabunny":"1.66.7","@mediabunny/aac-encoder":"1.66.7"},"devDependencies":{"esbuild":"0.28.2"}}
