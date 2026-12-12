@@ -75,7 +75,7 @@ cmd_update() {
 
 # ---- backup: db + media + whatsapp session + keys, in ONE file (contains secrets: mode 600, kept outside the install folder)
 make_backup() { # make_backup <outfile>
-  local out=$1 stage proj img rc=0; stage=$(mktemp -d); proj=$(project)
+  local out=$1 stage proj img rc=0; stage=$(mktemp -d); chmod 700 "$stage"; proj=$(project)
   img=$(dc images db -q 2>/dev/null | head -n1); img=${img:-postgres:16-alpine}
   _make_backup "$out" "$stage" "$proj" "$img" || rc=$?
   rm -rf "$stage"; return $rc
@@ -114,21 +114,21 @@ cmd_backup() {
 cmd_restore() {
   local f=${1:-}; [ -n "$f" ] || die rs_need
   [ -f "$f" ] || die rs_bad "not found"
-  local plain=$f stage0=""
+  local plain=$f; rsdec=""; rsdir=""   # globals on purpose: the EXIT trap runs after this function returns, when locals are gone
+  trap 'rm -rf "${rsdir:-}" "${rsdec:-}"' EXIT   # decrypted copies never outlive this command, whatever path it exits by
   if is_enc "$f"; then   # the private key is asked for here (hidden) or taken from env; never from argv, never stored
     if [ -z "${DIRECT_BACKUP_KEY:-}" ]; then tty_ok || die rs_key; read -rs -p "$(t rs_askkey): " DIRECT_BACKUP_KEY </dev/tty; echo; fi
     export DIRECT_BACKUP_KEY
-    stage0=$(mktemp -d); chmod 700 "$stage0"; plain="$stage0/backup.tgz"
-    bkc dec <"$f" >"$plain" || { rm -rf "$stage0"; die rs_bad "decryption failed (wrong key or damaged file)"; }
+    rsdec=$(mktemp -d); chmod 700 "$rsdec"; plain="$rsdec/backup.tgz"
+    bkc dec <"$f" >"$plain" || die rs_bad "decryption failed (wrong key or damaged file)"
     unset DIRECT_BACKUP_KEY
   fi
   local names; names=$(tar tzf "$plain" 2>/dev/null) || die rs_bad "not a tar.gz"
   grep -qx './db.sql.gz\|db.sql.gz' <<<"$names" && grep -qx './env\|env' <<<"$names" || die rs_bad "db.sql.gz / env missing"
   warn rs_warn
   confirm confirm_yes YES || exit 1
-  local stage proj img; stage=$(mktemp -d); proj=$(project)
-  trap 'rm -rf "${stage:-}" "${stage0:-}"' EXIT
-  tar xzf "$plain" -C "$stage"
+  local proj img; rsdir=$(mktemp -d); chmod 700 "$rsdir"; proj=$(project)
+  tar xzf "$plain" -C "$rsdir"
   img=$(dc images db -q 2>/dev/null | head -n1); img=${img:-postgres:16-alpine}
   say bk_run >/dev/null
   local safety; safety="$BK_DIR/pre-restore-$(date +%Y%m%d-%H%M%S).tgz"; [ -n "$(envv BACKUP_PUBKEY)" ] && safety=$safety.enc; mkdir -p "$BK_DIR"; chmod 700 "$BK_DIR"
@@ -137,15 +137,15 @@ cmd_restore() {
   dc up -d db >/dev/null
   for _ in $(seq 1 30); do dc exec -T db pg_isready -U direct >/dev/null 2>&1 && break; sleep 2; done
   dc exec -T db psql -v ON_ERROR_STOP=1 -q -U direct -d direct -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;" >/dev/null
-  gunzip -c "$stage/db.sql.gz" | dc exec -T db psql -v ON_ERROR_STOP=1 -q -U direct -d direct >/dev/null
+  gunzip -c "$rsdir/db.sql.gz" | dc exec -T db psql -v ON_ERROR_STOP=1 -q -U direct -d direct >/dev/null
   local v
   for v in media wa_auth; do
-    [ -f "$stage/$v.tgz" ] || continue
+    [ -f "$rsdir/$v.tgz" ] || continue
     docker volume create "${proj}_$v" >/dev/null
-    docker run --rm -v "${proj}_$v:/v" -v "$stage:/i:ro" "$img" sh -c "find /v -mindepth 1 -delete; tar xzf /i/$v.tgz -C /v"
+    docker run --rm -v "${proj}_$v:/v" -v "$rsdir:/i:ro" "$img" sh -c "find /v -mindepth 1 -delete; tar xzf /i/$v.tgz -C /v"
   done
   # encrypted values in the database need the ORIGINAL Fernet key; every other key of this server stays as it is
-  local fk; fk=$(grep -m1 '^FERNET_KEY=' "$stage/env" | cut -d= -f2-)
+  local fk; fk=$(grep -m1 '^FERNET_KEY=' "$rsdir/env" | cut -d= -f2-)
   if [ -n "$fk" ] && [ "$fk" != "$(envv FERNET_KEY)" ]; then
     cp -p .env ".env.pre-restore"
     python3 - "$fk" <<'PY'
