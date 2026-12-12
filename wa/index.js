@@ -117,7 +117,7 @@ async function open () {
   const { state: auth, saveCreds } = await useMultiFileAuthState(AUTH)
   let version
   try { ({ version } = await Promise.race([fetchLatestBaileysVersion(), new Promise((_, r) => setTimeout(() => r(new Error('version timeout')), 8000))])) } catch {}
-  sock = makeWASocket({ auth, logger: log, browser: Browsers.macOS('Chrome'), markOnlineOnConnect: false, syncFullHistory: true, ...(version ? { version } : {}) })
+  sock = makeWASocket({ auth, logger: log, browser: Browsers.macOS('Chrome'), markOnlineOnConnect: false, syncFullHistory: process.env.WA_FULL_HISTORY === '1', ...(version ? { version } : {}) })
   sock.ev.on('creds.update', saveCreds)
   sock.ev.on('connection.update', async u => {
     if (u.qr) { fails = 0; state.status = 'qr'; state.qr = await QRCode.toDataURL(u.qr, { margin: 1, width: 320 }) }

@@ -29,7 +29,7 @@ services:
     build: .
     extra_hosts: ["host.docker.internal:host-gateway"]   # Studio/analytics model on the host (e.g. 9router)
     env_file: .env
-    command: sh -c "python manage.py migrate --noinput && python manage.py createcachetable && python manage.py collectstatic --noinput -v0 && gunicorn direct.wsgi -b 0.0.0.0:8000 -w 3 --timeout 180 --max-requests 2000 --access-logfile -"
+    command: sh -c "python manage.py migrate --noinput && python manage.py createcachetable && python manage.py collectstatic --noinput -v0 && gunicorn direct.wsgi -b 0.0.0.0:8000 -w 3 --timeout 180 --max-requests 2000 --access-logfile - --access-logformat '%(h)s %(t)s \"%(m)s %(U)s\" %(s)s %(b)s %(L)s'"
     volumes: ["static:/srv/static", "media:/srv/media", "./.update/ipc:/srv/update"]
     networks: [dbnet, front]
     depends_on:
@@ -53,6 +53,7 @@ services:
     build: ./wa
     environment:
       WA_SECRET: ${WA_SECRET}
+      WA_FULL_HISTORY: ${WA_FULL_HISTORY:-0}   # 1 = import the phone's old chats on the next QR link
       HOOK_URL: "http://web:8000/hooks/wa/"
     volumes: ["wa_auth:/data"]
     networks: [front]

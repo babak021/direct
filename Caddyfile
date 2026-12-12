@@ -36,9 +36,17 @@
 		header @js Cache-Control "public, max-age=300, must-revalidate"
 		file_server
 	}
-	handle_path /media/* {
+	# public media = what Instagram/Zernio must fetch: post files and campaign voice (m4a), random 128-bit names only.
+	# raw uploads (voice/*.src), WhatsApp copies (*.ogg) and anything else in the volume are never served.
+	@pubmedia path_regexp ^/media/(voice/)?[0-9a-f]{32}\.(jpg|png|mp4|m4a)$
+	handle @pubmedia {
+		uri strip_prefix /media
 		root * /srv/media
+		header Cache-Control "private, max-age=3600"
 		file_server
+	}
+	handle /media/* {
+		respond 404
 	}
 	reverse_proxy web:8000
 }

@@ -1,4 +1,5 @@
 import traceback
+from core.redact import redact
 from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
@@ -34,7 +35,7 @@ def run_once():
             job.run_at = timezone.now() + timedelta(seconds=r.seconds)
         except Exception:
             job.attempts += 1
-            job.error = traceback.format_exc()[-2000:]
+            job.error = redact(traceback.format_exc())[-2000:]
             job.status = "failed" if job.attempts >= 5 else "queued"
             job.run_at = timezone.now() + timedelta(minutes=2 ** job.attempts)
         job.save()

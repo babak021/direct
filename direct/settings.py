@@ -48,6 +48,10 @@ USE_TZ = True
 STATIC_URL = "/static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = "/srv/static"
+LOGGING = {"version": 1, "disable_existing_loggers": False,
+           "filters": {"redact": {"()": "core.redact.RedactFilter"}},
+           "handlers": {"console": {"class": "logging.StreamHandler", "filters": ["redact"]}},
+           "root": {"handlers": ["console"], "level": "WARNING"}}
 MEDIA_URL = "/media/"
 MEDIA_ROOT = "/srv/media"
 DATA_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024

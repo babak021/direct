@@ -1,6 +1,7 @@
 """Post lifecycle: outcome from webhook/poll -> status + delete the uploaded files (they are only needed until Zernio published)."""
 import os
 from django.conf import settings
+from core.redact import redact
 from .models import ScheduledPost
 
 MAX_AHEAD_H = 72  # panel decision: schedule between 1 h and 72 h ahead
@@ -19,7 +20,7 @@ def remove_files(sp):
 def finish(sp, status, error=""):
     if sp.status != "scheduled":
         return
-    sp.status, sp.error = status, error[:500]
+    sp.status, sp.error = status, redact(error)[:500]
     remove_files(sp)
     sp.save(update_fields=["status", "error", "media", "cover"])
 

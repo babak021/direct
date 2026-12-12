@@ -9,6 +9,7 @@ from django.utils import timezone
 from channels_ import telegram, whatsapp, zernio
 from channels_.models import Account
 from core.models import Behavior, Setting
+from core.redact import redact
 from jobs.models import Job, enqueue
 from jobs.worker import Retry, handler
 from . import ai, engine, flow as flowmod, gate, humanize
@@ -470,7 +471,7 @@ def pace(_p):
                 o.save(update_fields=["due_at"])
                 continue
             except Exception as e:
-                o.status, o.error = "failed", str(e)[:500]
+                o.status, o.error = "failed", redact(e)[:500]
                 o.save(update_fields=["status", "error"])
                 if o.run_id:
                     Run.objects.filter(pk=o.run_id).update(status="failed")
@@ -487,10 +488,25 @@ def pace(_p):
             acc.save(update_fields=["last_send_at", "sent_since_rest", "rest_until"])
 
 
+def retention(now=None):
+    """RETENTION_DAYS (env, 0 = keep forever): older conversation data is deleted. Contacts, campaigns and Run rows stay,
+    so nobody gets a campaign twice and CRM stage/notes survive; only message texts and finished send records go."""
+    days = int(os.environ.get("RETENTION_DAYS", "0") or 0)
+    if days <= 0:
+        return 0
+    from inbox.models import WaMsg
+    cut = (now or timezone.now()) - timedelta(days=days)
+    n = Inbound.objects.filter(created__lt=cut, processed=True).delete()[0]
+    n += Outbound.objects.filter(created__lt=cut, status__in=("sent", "failed", "expired", "cancelled")).delete()[0]
+    n += WaMsg.objects.filter(at__lt=cut).delete()[0]
+    return n
+
+
 @handler("sync")
 def sync(_p):
     from automation.models import SeenEvent
     SeenEvent.objects.filter(created__lt=timezone.now() - timedelta(days=7)).delete()
+    retention()
     from publishing import service
     service.poll(zernio.get_post, timezone.now())
     try:

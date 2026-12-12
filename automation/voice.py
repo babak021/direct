@@ -5,6 +5,7 @@ import os
 import subprocess
 
 MAX_S = 120.5
+MAX_BYTES = 20 * 1024 * 1024
 
 
 def duration(path):

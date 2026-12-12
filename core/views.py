@@ -154,6 +154,8 @@ class RuleForm(forms.ModelForm):
         v = self.cleaned_data.get("voice")
         if v and isinstance(v, UploadedFile):
             import os, tempfile
+            if v.size > voice.MAX_BYTES:
+                raise ValidationError("فایل صوتی حداکثر ۲۰ مگابایت می‌تواند باشد")
             with tempfile.NamedTemporaryFile(delete=False) as tmp:
                 for ch in v.chunks():
                     tmp.write(ch)

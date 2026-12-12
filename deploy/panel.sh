@@ -24,6 +24,9 @@ confirm() { # confirm <key> <word>
   local a; read -r -p "$(t "$1") ($2): " a </dev/tty; [ "$a" = "$2" ] || { say cancelled; return 1; }
 }
 unit() { local u; u=$(meta UNIT); echo "${u:-direct-update}"; }
+# backup crypto runs in the web image (it has `cryptography`); the host needs nothing extra. stdin -> stdout.
+bkc() { local e=(); [ "$1" = dec ] && e=(-e DIRECT_BACKUP_KEY); dc run --rm -T --no-deps "${e[@]}" web python deploy/bkcrypt.py "$@"; }
+is_enc() { [ "$(head -c 5 "$1" 2>/dev/null)" = DPBK1 ]; }
 
 cmd_status() {
   printf '%s: %s/\n' "$(t st_url)" "$(envv PUBLIC_URL)"
@@ -89,12 +92,19 @@ _make_backup() {
   done
   cp .env "$stage/env"
   { echo "created=$(date -u +%FT%TZ)"; echo "project=$proj"; echo "public_url=$(envv PUBLIC_URL)"; echo "commit=$(git rev-parse HEAD 2>/dev/null || true)"; } >"$stage/meta"
-  mkdir -p "$(dirname "$out")"; (umask 077; tar czf "$out" -C "$stage" .)
+  mkdir -p "$(dirname "$out")"
+  local pub; pub=$(envv BACKUP_PUBKEY)
+  if [ -n "$pub" ]; then   # AES-256-GCM to the owner's public key: this server cannot read its own backups
+    (umask 077; tar czf - -C "$stage" . | bkc enc "$pub" >"$out.part") && mv "$out.part" "$out" || { rm -f "$out.part"; return 1; }
+  else
+    warn bk_plain; (umask 077; tar czf "$out" -C "$stage" .)
+  fi
   chmod 600 "$out"
 }
 
 cmd_backup() {
-  local out=${1:-$BK_DIR/direct-$(date +%Y%m%d-%H%M%S).tgz}
+  local ext=tgz; [ -n "$(envv BACKUP_PUBKEY)" ] && ext=tgz.enc
+  local out=${1:-$BK_DIR/direct-$(date +%Y%m%d-%H%M%S).$ext}
   (umask 077; mkdir -p "$BK_DIR"); chmod 700 "$BK_DIR"
   say bk_run
   make_backup "$out" || die bk_fail "see above"
@@ -104,16 +114,24 @@ cmd_backup() {
 cmd_restore() {
   local f=${1:-}; [ -n "$f" ] || die rs_need
   [ -f "$f" ] || die rs_bad "not found"
-  local names; names=$(tar tzf "$f" 2>/dev/null) || die rs_bad "not a tar.gz"
+  local plain=$f stage0=""
+  if is_enc "$f"; then   # the private key is asked for here (hidden) or taken from env; never from argv, never stored
+    if [ -z "${DIRECT_BACKUP_KEY:-}" ]; then tty_ok || die rs_key; read -rs -p "$(t rs_askkey): " DIRECT_BACKUP_KEY </dev/tty; echo; fi
+    export DIRECT_BACKUP_KEY
+    stage0=$(mktemp -d); chmod 700 "$stage0"; plain="$stage0/backup.tgz"
+    bkc dec <"$f" >"$plain" || { rm -rf "$stage0"; die rs_bad "decryption failed (wrong key or damaged file)"; }
+    unset DIRECT_BACKUP_KEY
+  fi
+  local names; names=$(tar tzf "$plain" 2>/dev/null) || die rs_bad "not a tar.gz"
   grep -qx './db.sql.gz\|db.sql.gz' <<<"$names" && grep -qx './env\|env' <<<"$names" || die rs_bad "db.sql.gz / env missing"
   warn rs_warn
   confirm confirm_yes YES || exit 1
   local stage proj img; stage=$(mktemp -d); proj=$(project)
-  trap '[ -n "${stage:-}" ] && rm -rf "$stage"' EXIT
-  tar xzf "$f" -C "$stage"
+  trap 'rm -rf "${stage:-}" "${stage0:-}"' EXIT
+  tar xzf "$plain" -C "$stage"
   img=$(dc images db -q 2>/dev/null | head -n1); img=${img:-postgres:16-alpine}
   say bk_run >/dev/null
-  local safety="$BK_DIR/pre-restore-$(date +%Y%m%d-%H%M%S).tgz"; mkdir -p "$BK_DIR"; chmod 700 "$BK_DIR"
+  local safety; safety="$BK_DIR/pre-restore-$(date +%Y%m%d-%H%M%S).tgz"; [ -n "$(envv BACKUP_PUBKEY)" ] && safety=$safety.enc; mkdir -p "$BK_DIR"; chmod 700 "$BK_DIR"
   make_backup "$safety" && dim bk_done "$safety" "$(du -h "$safety" | cut -f1)" || true
   dc stop web worker wa >/dev/null
   dc up -d db >/dev/null
@@ -150,6 +168,24 @@ except Exception: print(0)" 2>/dev/null || echo 0); [ "${code:-0}" -ge 200 ] && 
   ok rs_done
 }
 
+cmd_backup_key() {  # new key pair: the PUBLIC half goes into .env, the PRIVATE half is shown once on the terminal only (not logged)
+  tty_ok || die bk_keytty
+  if [ -n "$(envv BACKUP_PUBKEY)" ]; then warn bk_keyold; confirm confirm_yes YES || exit 1; fi
+  local pair priv pub; pair=$(dc run --rm -T --no-deps web python deploy/bkcrypt.py keygen) || die bk_fail keygen
+  read -r priv pub <<<"$pair"
+  [[ $priv == DPK1-* && $pub == DPP1-* ]] || die bk_fail keygen
+  cp -p .env .env.bak-key
+  python3 - "$pub" <<'PY'
+import re, sys
+s = open(".env").read()
+s = re.sub(r"(?m)^BACKUP_PUBKEY=.*\n?", "", s).rstrip("\n") + "\nBACKUP_PUBKEY=" + sys.argv[1] + "\n"
+open(".env", "w").write(s)
+PY
+  chmod 600 .env; rm -f .env.bak-key
+  { printf '\n%s\n\n    %s\n\n%s\n' "$(t bk_keyshow)" "$priv" "$(t bk_keysave)"; } >/dev/tty
+  ok bk_keyok
+}
+
 cmd_uninstall() {
   local purge=0
   for x in "$@"; do case $x in --purge) purge=1;; esac; done
@@ -158,7 +194,7 @@ cmd_uninstall() {
   if [ "$purge" = 1 ]; then
     printf '  • %s%s%s\n' "$C_R" "$(t un_l4 "$ROOT")" "$C_0"
     confirm un_type DELETE || exit 1
-    local fin="$BK_DIR/final-$(date +%Y%m%d-%H%M%S).tgz"; (umask 077; mkdir -p "$BK_DIR"); chmod 700 "$BK_DIR"
+    local fin; fin="$BK_DIR/final-$(date +%Y%m%d-%H%M%S).tgz"; [ -n "$(envv BACKUP_PUBKEY)" ] && fin=$fin.enc; (umask 077; mkdir -p "$BK_DIR"); chmod 700 "$BK_DIR"
     make_backup "$fin" && ok un_backup "$fin" || { echo "final backup failed; nothing was removed" >&2; exit 1; }
   else
     dim un_keep "$ROOT"
@@ -186,9 +222,10 @@ case ${1:-help} in
   health) shift; cmd_health;;
   update) shift; cmd_update "$@";;
   backup) shift; cmd_backup "$@";;
+  backup-key) shift; cmd_backup_key;;
   restore) shift; cmd_restore "$@";;
   uninstall|remove) shift; cmd_uninstall "$@";;
-  help|-h|--help) say usage; for k in c_status c_health c_logs c_update c_backup c_restore c_uninstall; do printf '  %s\n' "$(t "$k")"; done
+  help|-h|--help) say usage; for k in c_status c_health c_logs c_update c_backup c_bkkey c_restore c_uninstall; do printf '  %s\n' "$(t "$k")"; done
     printf '\n  update --check | --force | --rollback      restore FILE --yes      uninstall [--purge] [--yes]\n';;
   *) die need_arg "$1";;
 esac

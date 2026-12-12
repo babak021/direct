@@ -246,6 +246,17 @@ def sanity():
             raise RuntimeError("docker-compose.yml نسخهٔ جدید دسترسی غیرمجاز می‌خواهد: " + "، ".join(bad[:5]))
 
 
+def env_value(key):
+    try:
+        with open(os.path.join(ROOT, ".env")) as f:
+            for line in f:
+                if line.startswith(key + "="):
+                    return line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return ""
+
+
 def backup():
     base = time.strftime("%Y%m%d-%H%M%S")
     name, n = base, 1
@@ -256,13 +267,25 @@ def backup():
     os.makedirs(d, mode=0o700)
     if not NO_DOCKER:
         log("پشتیبان پایگاه داده…")
-        with gzip.open(os.path.join(d, "db.sql.gz"), "wb") as out:
-            p = subprocess.run(["docker", "compose", "exec", "-T", "db", "pg_dump", "-U", "direct", "direct"], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=900)
-            if p.returncode or not p.stdout:
-                raise RuntimeError("پشتیبان پایگاه داده ممکن نشد؛ به‌روزرسانی انجام نشد")
-            out.write(p.stdout)
-    log("پشتیبان کد و تنظیمات…")
-    sh(["tar", "czf", os.path.join(d, "code.tgz"), "-C", ROOT, "--exclude=./.update", "--exclude=./.git", "--exclude=./wa/node_modules", "--exclude=./frontend/node_modules", "."])
+        p = subprocess.run(["docker", "compose", "exec", "-T", "db", "pg_dump", "-U", "direct", "direct"], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=900)
+        if p.returncode or not p.stdout:
+            raise RuntimeError("پشتیبان پایگاه داده ممکن نشد؛ به‌روزرسانی انجام نشد")
+        dump = gzip.compress(p.stdout)
+        pub, tool = env_value("BACKUP_PUBKEY"), os.path.join(SRC, "deploy", "bkcrypt.py")
+        if pub and os.path.isfile(tool):          # encrypted to the owner's key (never auto-restored, so the server needs no private key)
+            e = subprocess.run(["docker", "compose", "run", "--rm", "-T", "--no-deps", "-v", f"{tool}:/tmp/bkcrypt.py:ro", "web", "python", "/tmp/bkcrypt.py", "enc", pub],
+                               cwd=ROOT, input=dump, capture_output=True, timeout=900)
+            if e.returncode or not e.stdout.startswith(b"DPBK1"):
+                raise RuntimeError("رمزنگاری پشتیبان پایگاه داده ممکن نشد؛ به‌روزرسانی انجام نشد")
+            name_db, dump = "db.sql.gz.enc", e.stdout
+        else:
+            name_db = "db.sql.gz"
+        fd = os.open(os.path.join(d, name_db), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as out:
+            out.write(dump)
+    log("پشتیبان کد…")                              # .env is never in it: the updater never changes .env, and secrets stay out of copies
+    sh(["tar", "czf", os.path.join(d, "code.tgz"), "-C", ROOT, "--exclude=./.update", "--exclude=./.git", "--exclude=./.env", "--exclude=./.env.*",
+        "--exclude=./wa/node_modules", "--exclude=./frontend/node_modules", "."])
     os.chmod(os.path.join(d, "code.tgz"), 0o600)
     for old in sorted(os.listdir(BACK), key=lambda x: os.path.getmtime(os.path.join(BACK, x)))[:-KEEP_BACKUPS]:
         shutil.rmtree(os.path.join(BACK, old), ignore_errors=True)
@@ -274,7 +297,7 @@ def backups():
     for n in sorted(os.listdir(BACK), key=lambda x: os.path.getmtime(os.path.join(BACK, x)), reverse=True) if os.path.isdir(BACK) else []:
         p = os.path.join(BACK, n, "code.tgz")
         if os.path.isfile(p):
-            out.append({"name": n, "mb": round(os.path.getsize(p) / 1048576, 1), "db": os.path.isfile(os.path.join(BACK, n, "db.sql.gz"))})
+            out.append({"name": n, "mb": round(os.path.getsize(p) / 1048576, 1), "db": any(os.path.isfile(os.path.join(BACK, n, x)) for x in ("db.sql.gz", "db.sql.gz.enc"))})
     return out[:KEEP_BACKUPS]
 
 
