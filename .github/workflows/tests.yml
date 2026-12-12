@@ -1,0 +1,67 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  django:
+    runs-on: ubuntu-24.04
+    services:
+      db:
+        image: postgres:16-alpine
+        env: {POSTGRES_DB: direct, POSTGRES_USER: direct, POSTGRES_PASSWORD: ci-only}
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U direct" --health-interval 5s --health-retries 20
+    env:
+      DB_HOST: localhost
+      DB_PASSWORD: ci-only
+      SECRET_KEY: ci-only-not-secret
+      # throwaway Fernet key for tests only (32 zero bytes, url-safe base64)
+      FERNET_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      TIME_ZONE: UTC
+      PUBLIC_URL: https://panel.example.com
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg rsync
+      - run: pip install -r requirements.txt pip-audit
+      - name: missing migrations
+        run: python manage.py makemigrations --check --dry-run
+      - name: "test suite (host updater tests run too: git, rsync and ssh-keygen exist here)"
+        run: |
+          sudo mkdir -p /srv/media /srv/static && sudo chown "$USER" /srv/media /srv/static
+          git config --global user.name ci && git config --global user.email ci@localhost
+          python manage.py test tests
+      - name: known vulnerabilities (Python)
+        run: pip-audit -r requirements.txt
+
+  node:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - name: WhatsApp sidecar tests
+        working-directory: wa
+        run: npm ci --omit=dev && NODE_ENV=test node --test test.mjs
+      - name: known vulnerabilities (Node)
+        run: (cd wa && npm audit --omit=dev) && (cd frontend && npm audit --omit=dev)
+
+  shell:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck -S error install.sh deploy/*.sh
+      - name: compose file is valid
+        run: |
+          printf 'DB_PASSWORD=x\nWA_SECRET=x\nSITE_ADDRESS=x\n' > .env && mkdir -p .update/ipc
+          docker compose config -q

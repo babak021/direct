@@ -5,7 +5,9 @@
 **Self-hosted auto-reply, inbox, scheduling, CRM and analytics for Instagram, WhatsApp and Telegram.**
 **پنل خودمیزبان پاسخ خودکار، صندوق پیام، زمان‌بندی، مشتریان و آنالیز برای اینستاگرام، واتس‌اپ و تلگرام.**
 
-[English](#english) &nbsp;|&nbsp; [فارسی](#فارسی)
+[![tests](https://github.com/babak021/testagram/actions/workflows/tests.yml/badge.svg)](https://github.com/babak021/testagram/actions/workflows/tests.yml) [![release](https://img.shields.io/github/v/tag/babak021/testagram?label=release&sort=semver)](CHANGELOG.md) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+[English](#english) &nbsp;|&nbsp; [فارسی](#فارسی) &nbsp;|&nbsp; Docs: [Install](docs/install.md) · [Zernio](docs/zernio.md) · [Backup](docs/backup.md) · [Troubleshooting](docs/troubleshooting.md) · [Changelog](CHANGELOG.md)
 
 <img src="docs/screenshots/dashboard-light.webp" width="49%" alt="Dashboard light"> <img src="docs/screenshots/dashboard-dark.webp" width="49%" alt="Dashboard dark">
 
@@ -35,13 +37,13 @@ One panel, one server, your data. Humans-like auto replies (typing delays, rest 
 
 ## Requirements
 
-- A Linux server (Ubuntu 22.04/24.04 or Debian 12 recommended), **1 vCPU, 2 GB RAM, 5 GB disk**, root access, ports **80 and 443** free.
+- A Linux server: **Ubuntu 22.04 / 24.04 or Debian 12** (tested), **1 vCPU, 2 GB RAM, 5 GB free disk**, x86_64 or arm64, root or a sudo user, ports **80 and 443** free (443 may be another port: `--https-port`).
 - A **domain** pointing to the server (A record). A bare IP also works but gets a self-signed certificate, so Instagram/Telegram webhooks will not reach it.
 - Everything else (Docker, Compose, git, rsync …) is installed for you.
 
 ## Keys you may be asked for
 
-All are optional at install time and can be added later in **Settings → Connections**.
+All are optional at install time. Telegram is connected in **Settings → Connections**; the Zernio key and the AI gateway are set by the server owner on the server (see [docs/zernio.md](docs/zernio.md)), never in the panel.
 
 | Key | Used for | Where to get it |
 |---|---|---|
@@ -55,38 +57,38 @@ Instagram goes through Zernio, so **no Meta/Facebook developer app or key is nee
 ## Install
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/babak021/testagram/main/install.sh) --repo https://github.com/babak021/testagram
+bash <(curl -fsSL https://raw.githubusercontent.com/babak021/testagram/main/install.sh)
 ```
 
-It asks, in English or Persian: domain, time zone, then the optional keys (press Enter to skip). It does **not** ask for an admin: when it finishes it prints a one-time link — open it and create your **super admin** (brand name, username, password, logo) on the first screen.
+The script downloads the newest **signed release** (`vX.Y.Z`), verifies its signature and SHA-256 checksum, and only then installs. It asks, in English or Persian: domain, time zone, then the optional keys (press Enter to skip). It does **not** ask for an admin: when it finishes it prints a one-time link — open it and create your **super admin** (username and password) on the first screen. The page name and logo follow the connected Instagram account automatically. Step-by-step for Ubuntu and Debian: [docs/install.md](docs/install.md).
 
 Non-interactive (automation):
 
 ```bash
 export DIRECT_ADMIN_PASSWORD='Str0ng#Pass'  DIRECT_ZERNIO_KEY='…'  DIRECT_TG_TOKEN='…'
 bash <(curl -fsSL https://raw.githubusercontent.com/babak021/testagram/main/install.sh) \
-  --repo https://github.com/babak021/testagram --lang en --domain panel.example.com \
-  --tz Europe/Berlin --admin-user admin --yes
+  --lang en --domain panel.example.com --tz Europe/Berlin --admin-user admin --yes
 ```
 
 Private repository: the one-liner cannot download a private script anonymously, so pass a read-only token (Contents: Read):
 
 ```bash
 export GITHUB_TOKEN=github_pat_…
-bash <(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" https://raw.githubusercontent.com/babak021/testagram/main/install.sh) --repo https://github.com/babak021/testagram
+bash <(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" https://raw.githubusercontent.com/babak021/testagram/main/install.sh)
 ```
 
 The token is used for the download and for later updates; it is never written into `.git/config`.
-Run `deploy/install.sh --help` for every option (`--http-port`, `--https-port`, `--docker-mirror`, `--no-firewall`, `--no-updater`, `--force`).
+Run `deploy/install.sh --help` for every option (`--dir`, `--http-port`, `--https-port`, `--docker-mirror`, `--no-firewall`, `--no-updater`, `--force`).
 
-What the installer does, in order: checks OS/RAM/disk/network → installs git, rsync, openssl and **Docker** → asks the questions → writes `.env` (random secrets, mode 600) → builds and starts 5 containers (database, web, worker, WhatsApp, Caddy HTTPS) → waits until the panel answers → applies your keys (the super admin is created by you in the browser, on the one-time setup link) → opens the firewall ports in `ufw` (only if it is active) → installs the updater and the `direct-panel` command. Running it again on an installed folder only repairs/starts services; it never overwrites your data or `.env`.
+What the installer does, in order: checks OS/RAM/disk/network → installs git, rsync, openssl and **Docker** → asks the questions → writes `.env` (random secrets, mode 600) → builds and starts 5 containers (database, web, worker, WhatsApp, Caddy HTTPS) → waits until the panel answers → checks HTTPS from outside → applies your keys (the super admin is created by you in the browser, on the one-time setup link) → opens the firewall ports in `ufw` (only if it is active) → installs the updater and the `direct-panel` command. Running it again on an installed folder only repairs/starts services; it never overwrites your data or `.env`.
 
-Open `https://your-domain/` and sign in. Then **Settings → Connections**: connect Instagram, scan the WhatsApp QR, add the Telegram bot.
+Open the one-time link, create the super admin, sign in. Then **Settings → Connections**: connect Instagram, scan the WhatsApp QR, add the Telegram bot. Then run `direct-panel backup-key` once (see Backup).
 
 ## Everyday commands
 
 ```text
 direct-panel status                    containers + panel address
+direct-panel health                    read-only health report (containers, channels, queue, disk/RAM/CPU)
 direct-panel logs [web|worker|wa|db|caddy]
 direct-panel update [--check|--force|--rollback]
 direct-panel backup [file]             database + media + WhatsApp session + keys -> one file
@@ -97,17 +99,19 @@ direct-panel uninstall [--purge]       remove the panel (see below)
 
 ### Update
 
-Panel: **Settings → General → Update** (shows the current version; the server checks GitHub once a day and the button installs only when `VERSION` on GitHub is newer), or `direct-panel update`. The updater downloads the repository, **backs up the database and code**, rebuilds, restarts, checks health, and **rolls back automatically** if anything fails. `.env` and your data are never touched.
+Panel: **Settings → General → Update** (super admin only; the server checks GitHub once a day), or `direct-panel update`. Only **signed releases** of this repository are installed: the SSH signature, the SHA-256 checksum of every file and the version must all match, older versions are refused, and a release that asks for more container privileges is refused. The updater then **backs up the database (encrypted) and code**, rebuilds, restarts, checks health, and **rolls back automatically** if anything fails. `.env` and your data are never touched. Plain pushes to `main` are never installed.
 
-To publish a release: raise the number in `VERSION` (e.g. `5.0.0.2`) and push. Commits without a `VERSION` bump are not offered to installs. The updater also pulls fresh base images (`docker compose pull`) before rebuilding. Server AI (WhatsApp/Telegram replies, analytics, studio): `DIRECT_LLM_KEY=… python manage.py configure --llm-url http://host.docker.internal:20128/v1 --llm-model Free` (any OpenAI-compatible gateway; the panel shows no model/key fields, owners only write reply instructions).
+Maintainers, publishing a release: bump `VERSION` (`MAJOR.MINOR.PATCH`), add a `CHANGELOG.md` entry, commit, then `bash deploy/release.sh vX.Y.Z` (signs the tag with the release key) and push both `main` and the tag. Server AI (WhatsApp/Telegram replies, analytics, studio): `DIRECT_LLM_KEY=… python manage.py configure --llm-url http://host.docker.internal:20128/v1 --llm-model Free` (any OpenAI-compatible gateway; the panel shows no model/key fields, owners only write reply instructions).
 
 ### Backup and restore
 
 **Encrypt backups (do this once):** `direct-panel backup-key` creates a key pair, stores only the public half in `.env` and shows the **private key once**. Save it off the server (password manager or paper). From then on every backup (`direct-panel backup`, the pre-update database dump, the final uninstall backup) is AES-256-GCM encrypted (`.tgz.enc`); a stolen server or file cannot be read, and without the private key no backup can be restored. `restore` asks for the key with hidden input (or reads `DIRECT_BACKUP_KEY`). Without a key, backups are written unencrypted with a warning.
 
+Full guide incl. a restore drill: [docs/backup.md](docs/backup.md).
+
 `direct-panel backup` writes one file (default folder `/root/direct-panel-backups`, mode 600). It contains your **secrets and the WhatsApp session**: store it somewhere private. `direct-panel restore FILE` replaces the database, media and WhatsApp session, keeps the file's encryption key so stored API keys stay readable, and re-registers the Zernio webhook. Move to a new server: install, then restore.
 
-Only campaigns (not people/messages)? **Settings → Backup & transfer** exports/imports a JSON file between panels.
+Only campaigns (not people/messages)? **Settings → General** (campaign export / import cards) moves campaigns as a JSON file between panels.
 
 ### Uninstall
 
@@ -167,13 +171,17 @@ Docker itself and the folder `/root/direct-panel-backups` are not removed.
 - **Port already in use**: stop the other web server or use another server; a domain needs 80/443.
 - **Cannot reach Docker Hub** (restricted networks): `--docker-mirror https://your-mirror`.
 - **Instagram says "needs reconnect"**: Settings → Connections → Reconnect.
-- **WhatsApp history is empty**: history is delivered only when a fresh QR link is made; use *Reconnect* once.
+- **WhatsApp history is empty**: history import is off by default; set `WA_FULL_HISTORY=1` in `.env`, recreate the `wa` service, then link with a fresh QR.
+- **WhatsApp stays `connecting`, log shows 428**: WhatsApp rejects this datacenter IP; route the sidecar through a residential proxy or WARP (`docker-compose.override.yml`, kept by the updater).
+- More: [docs/troubleshooting.md](docs/troubleshooting.md).
 - Installer log: `/var/log/direct-panel-install.log`. Service logs: `direct-panel logs`.
 
 ## Security notes
 
-- Secrets live only in `.env` (root, mode 600) and encrypted in the database. Back up `.env` (included in `direct-panel backup`).
-- The update service runs on the host; the panel container has no Docker/git/root and can only drop a small request file.
+- Secrets live only in `.env` (root, mode 600) and encrypted in the database; they are masked in logs. Backups are encrypted to your own key.
+- Containers run as non-root with all capabilities dropped, read-only filesystems, resource limits and pinned image digests.
+- The update service runs on the host; the panel container has no Docker/git/root and can only drop a small request file. Only signed releases are installed.
+- Logins, lockouts and admin changes are recorded in **Settings → Admins → Security events**.
 - This repository contains no keys, accounts, customer data or server addresses.
 
 ## Disclaimer
@@ -182,7 +190,7 @@ WhatsApp Web automation is unofficial and may get a number blocked. Use at your 
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). Third-party components and their licences: [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ---
 
@@ -210,13 +218,13 @@ MIT, see [LICENSE](LICENSE).
 
 ## پیش‌نیازها
 
-- یک سرور لینوکس (اوبونتو ۲۲.۰۴ یا ۲۴.۰۴ یا دبیان ۱۲ توصیه می‌شود) با **۱ هسته، ۲ گیگابایت رم، ۵ گیگابایت فضا**، دسترسی root و آزاد بودن پورت‌های **۸۰ و ۴۴۳**.
+- یک سرور لینوکس: **اوبونتو ۲۲.۰۴ / ۲۴.۰۴ یا دبیان ۱۲** (آزموده‌شده)، **۱ هسته، ۲ گیگابایت رم، ۵ گیگابایت فضای آزاد**، معماری x86_64 یا arm64، کاربر root یا کاربر دارای sudo، و آزاد بودن پورت‌های **۸۰ و ۴۴۳** (۴۴۳ را می‌شود با `--https-port` عوض کرد).
 - یک **دامنه** که رکورد A آن به آی‌پی سرور اشاره کند. آی‌پی خالی هم کار می‌کند ولی گواهی خودامضا می‌گیرد و وبهوک اینستاگرام و تلگرام به آن نمی‌رسد.
 - بقیه‌چیز (Docker، Compose، git، rsync …) خودکار نصب می‌شود.
 
 ## کلیدهایی که ممکن است بخواهد
 
-همه در زمان نصب اختیاری‌اند و بعداً در **تنظیمات ← اتصال‌ها** هم قابل افزودن‌اند.
+همه در زمان نصب اختیاری‌اند. تلگرام در **تنظیمات ← اتصال‌ها** وصل می‌شود؛ کلید زرنیو و درگاه هوش مصنوعی را صاحب سرور روی خود سرور تنظیم می‌کند (راهنما: [docs/zernio.md](docs/zernio.md))، نه در پنل.
 
 | کلید | کاربرد | از کجا |
 |---|---|---|
@@ -230,38 +238,38 @@ MIT, see [LICENSE](LICENSE).
 ## نصب
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/babak021/testagram/main/install.sh) --repo https://github.com/babak021/testagram
+bash <(curl -fsSL https://raw.githubusercontent.com/babak021/testagram/main/install.sh)
 ```
 
-اسکریپت به فارسی یا انگلیسی می‌پرسد: دامنه و منطقهٔ زمانی، و بعد کلیدهای اختیاری (برای رد کردن Enter بزنید). مدیر را **نمی‌پرسد**: در پایان یک لینک یک‌بارمصرف چاپ می‌کند؛ آن را باز کنید و «سوپرادمین» (نام برند، نام کاربری، رمز، لوگو) را همان‌جا بسازید.
+اسکریپت آخرین **نسخهٔ امضاشده** (`vX.Y.Z`) را دریافت می‌کند، امضا و چک‌سام SHA-256 آن را بررسی می‌کند و فقط بعد از آن نصب می‌کند. به فارسی یا انگلیسی می‌پرسد: دامنه و منطقهٔ زمانی، و بعد کلیدهای اختیاری (برای رد کردن Enter بزنید). مدیر را **نمی‌پرسد**: در پایان یک لینک یک‌بارمصرف چاپ می‌کند؛ آن را باز کنید و «سوپرادمین» (نام کاربری و رمز) را همان‌جا بسازید. نام و لوگوی صفحه خودکار از اکانت اینستاگرامِ وصل‌شده گرفته می‌شود. راهنمای قدم‌به‌قدم اوبونتو و دبیان: [docs/install.md](docs/install.md).
 
 نصب بدون سؤال (برای اتوماسیون):
 
 ```bash
 export DIRECT_ADMIN_PASSWORD='Str0ng#Pass'  DIRECT_ZERNIO_KEY='…'  DIRECT_TG_TOKEN='…'
 bash <(curl -fsSL https://raw.githubusercontent.com/babak021/testagram/main/install.sh) \
-  --repo https://github.com/babak021/testagram --lang fa --domain panel.example.com \
-  --tz Asia/Tehran --admin-user admin --yes
+  --lang fa --domain panel.example.com --tz Asia/Tehran --admin-user admin --yes
 ```
 
 مخزن خصوصی: اسکریپت تک‌خطی بدون توکن نمی‌تواند فایل خصوصی را بگیرد؛ توکن فقط‌خواندنی (Contents: Read) بدهید:
 
 ```bash
 export GITHUB_TOKEN=github_pat_…
-bash <(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" https://raw.githubusercontent.com/babak021/testagram/main/install.sh) --repo https://github.com/babak021/testagram
+bash <(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" https://raw.githubusercontent.com/babak021/testagram/main/install.sh)
 ```
 
 توکن برای دانلود و به‌روزرسانی‌های بعدی استفاده می‌شود و در `.git/config` نوشته نمی‌شود.
-همهٔ گزینه‌ها: `deploy/install.sh --help` (`--http-port`، `--https-port`، `--docker-mirror`، `--no-firewall`، `--no-updater`، `--force`).
+همهٔ گزینه‌ها: `deploy/install.sh --help` (`--dir`، `--http-port`، `--https-port`، `--docker-mirror`، `--no-firewall`، `--no-updater`، `--force`).
 
-مراحل نصب‌کننده به ترتیب: بررسی سیستم‌عامل، رم، دیسک و اینترنت ← نصب git و rsync و openssl و **Docker** ← پرسیدن سؤال‌ها ← نوشتن `.env` (کلیدهای تصادفی، دسترسی ۶۰۰) ← ساخت و اجرای ۵ کانتینر (دیتابیس، وب، ورکر، واتس‌اپ، Caddy برای HTTPS) ← صبر تا پنل پاسخ بدهد ← اعمال کلیدها (سوپرادمین را شما در مرورگر و با لینک راه‌اندازی می‌سازید) ← باز کردن پورت‌ها در `ufw` (فقط اگر فعال باشد) ← نصب به‌روزرسانگر و دستور `direct-panel`. اجرای دوباره روی پوشهٔ نصب‌شده فقط سرویس‌ها را ترمیم و اجرا می‌کند و داده یا `.env` را بازنویسی نمی‌کند.
+مراحل نصب‌کننده به ترتیب: بررسی سیستم‌عامل، رم، دیسک و اینترنت ← نصب git و rsync و openssl و **Docker** ← پرسیدن سؤال‌ها ← نوشتن `.env` (کلیدهای تصادفی، دسترسی ۶۰۰) ← ساخت و اجرای ۵ کانتینر (دیتابیس، وب، ورکر، واتس‌اپ، Caddy برای HTTPS) ← صبر تا پنل پاسخ بدهد ← بررسی HTTPS از بیرون ← اعمال کلیدها (سوپرادمین را شما در مرورگر و با لینک راه‌اندازی می‌سازید) ← باز کردن پورت‌ها در `ufw` (فقط اگر فعال باشد) ← نصب به‌روزرسانگر و دستور `direct-panel`. اجرای دوباره روی پوشهٔ نصب‌شده فقط سرویس‌ها را ترمیم و اجرا می‌کند و داده یا `.env` را بازنویسی نمی‌کند.
 
-آدرس `https://دامنه-شما/` را باز کنید و وارد شوید. بعد **تنظیمات ← اتصال‌ها**: اینستاگرام را وصل کنید، QR واتس‌اپ را اسکن کنید و ربات تلگرام را اضافه کنید.
+لینک یک‌بارمصرف را باز کنید، سوپرادمین را بسازید و وارد شوید. بعد **تنظیمات ← اتصال‌ها**: اینستاگرام را وصل کنید، QR واتس‌اپ را اسکن کنید و ربات تلگرام را اضافه کنید. سپس یک‌بار `direct-panel backup-key` را اجرا کنید (بخش پشتیبان).
 
 ## دستورهای روزمره
 
 ```text
 direct-panel status                    وضعیت کانتینرها و آدرس پنل
+direct-panel health                    گزارش سلامت فقط‌خواندنی (سرویس‌ها، کانال‌ها، صف، دیسک/رم/پردازنده)
 direct-panel logs [web|worker|wa|db|caddy]
 direct-panel update [--check|--force|--rollback]
 direct-panel backup [file]             دیتابیس + رسانه + نشست واتس‌اپ + کلیدها ← یک فایل
@@ -272,17 +280,19 @@ direct-panel uninstall [--purge]       حذف پنل (پایین‌تر توضی
 
 ### به‌روزرسانی
 
-از پنل: **تنظیمات ← عمومی ← به‌روزرسانی** (نسخهٔ فعلی نمایش داده می‌شود؛ سرور روزی یک‌بار GitHub را بررسی می‌کند و دکمه فقط وقتی نصب می‌کند که `VERSION` در GitHub جدیدتر باشد)، یا `direct-panel update`. مخزن دریافت می‌شود، **از دیتابیس و کد پشتیبان گرفته می‌شود**، ساخت و راه‌اندازی مجدد انجام می‌شود، سلامت بررسی می‌شود و اگر چیزی خراب شود **خودکار به نسخهٔ قبل برمی‌گردد**. به `.env` و داده‌ها دست نمی‌زند.
+از پنل: **تنظیمات ← عمومی ← به‌روزرسانی** (فقط سوپرادمین؛ سرور روزی یک‌بار GitHub را بررسی می‌کند)، یا `direct-panel update`. فقط **نسخه‌های امضاشدهٔ** همین مخزن نصب می‌شوند: امضای SSH، چک‌سام SHA-256 همهٔ فایل‌ها و شمارهٔ نسخه باید یکی باشند، نسخهٔ قدیمی‌تر رد می‌شود و نسخه‌ای که دسترسی بیشتری برای کانتینرها بخواهد هم رد می‌شود. سپس **از دیتابیس (رمزشده) و کد پشتیبان گرفته می‌شود**، ساخت و راه‌اندازی مجدد انجام می‌شود، سلامت بررسی می‌شود و اگر چیزی خراب شود **خودکار به نسخهٔ قبل برمی‌گردد**. به `.env` و داده‌ها دست نمی‌زند. push معمولی به `main` هرگز نصب نمی‌شود.
 
-انتشار نسخهٔ جدید: عدد فایل `VERSION` را بالا ببرید (مثلاً `5.0.0.2`) و push کنید؛ کامیت بدون تغییر `VERSION` به نصب‌ها پیشنهاد نمی‌شود. به‌روزرسان قبل از ساخت، ایمیج‌های پایه را هم `docker compose pull` می‌کند. هوش مصنوعی سرور (پاسخ واتس‌اپ/تلگرام، آنالیز، استودیو): `DIRECT_LLM_KEY=… python manage.py configure --llm-url http://host.docker.internal:20128/v1 --llm-model Free`؛ در پنل فیلد مدل و کلید نیست و مالک فقط دستورالعمل پاسخ را می‌نویسد.
+برای نگه‌دارنده، انتشار نسخه: `VERSION` را بالا ببرید (`MAJOR.MINOR.PATCH`)، در `CHANGELOG.md` بنویسید، commit کنید، سپس `bash deploy/release.sh vX.Y.Z` (امضا با کلید انتشار) و هم `main` و هم tag را push کنید. هوش مصنوعی سرور (پاسخ واتس‌اپ/تلگرام، آنالیز، استودیو): `DIRECT_LLM_KEY=… python manage.py configure --llm-url http://host.docker.internal:20128/v1 --llm-model Free`؛ در پنل فیلد مدل و کلید نیست و مالک فقط دستورالعمل پاسخ را می‌نویسد.
 
 ### پشتیبان و بازیابی
 
 **رمزنگاری پشتیبان (یک‌بار انجام دهید):** `direct-panel backup-key` یک جفت کلید می‌سازد؛ فقط نیمهٔ عمومی در `.env` ذخیره می‌شود و **کلید خصوصی فقط یک‌بار** نمایش داده می‌شود. آن را بیرون از سرور نگه دارید (مدیر رمز یا کاغذ). از آن به بعد همهٔ پشتیبان‌ها (`direct-panel backup`، پشتیبان دیتابیس قبل از به‌روزرسانی، پشتیبان نهایی حذف) با AES-256-GCM رمز می‌شوند (`.tgz.enc`)؛ سرور یا فایل دزدیده‌شده خوانا نیست و بدون کلید خصوصی هیچ پشتیبانی بازیابی نمی‌شود. `restore` کلید را پنهان می‌پرسد (یا از `DIRECT_BACKUP_KEY` می‌خواند). بدون کلید، پشتیبان رمزنشده و با هشدار ساخته می‌شود.
 
+راهنمای کامل همراه با تمرین بازیابی: [docs/backup.md](docs/backup.md).
+
 `direct-panel backup` یک فایل می‌سازد (پوشهٔ پیش‌فرض `/root/direct-panel-backups`، دسترسی ۶۰۰). این فایل **کلیدها و نشست واتس‌اپ** را دارد؛ جای خصوصی نگه دارید. `direct-panel restore FILE` دیتابیس، رسانه و نشست واتس‌اپ را جایگزین می‌کند، کلید رمزنگاری همان فایل را نگه می‌دارد تا کلیدهای ذخیره‌شده خوانا بمانند و وبهوک زرنیو را دوباره ثبت می‌کند. انتقال به سرور جدید: نصب، سپس بازیابی.
 
-فقط کمپین‌ها (نه افراد و پیام‌ها)؟ **تنظیمات ← پشتیبان و انتقال**: خروجی و ورودی JSON بین پنل‌ها.
+فقط کمپین‌ها (نه افراد و پیام‌ها)؟ **تنظیمات ← عمومی** (کارت‌های ورود و خروجی کمپین‌ها): انتقال کمپین‌ها با فایل JSON بین پنل‌ها.
 
 ### حذف
 
@@ -342,13 +352,17 @@ direct-panel uninstall --purge    # همه‌چیز را پاک می‌کند (�
 - **پورت اشغال است**: برنامهٔ وب دیگر را متوقف کنید یا سرور دیگری بگیرید؛ دامنه به ۸۰ و ۴۴۳ نیاز دارد.
 - **دسترسی به Docker Hub نیست**: `--docker-mirror https://your-mirror`.
 - **اینستاگرام «نیاز به اتصال مجدد» می‌گوید**: تنظیمات ← اتصال‌ها ← اتصال مجدد.
-- **تاریخچهٔ واتس‌اپ خالی است**: تاریخچه فقط هنگام اتصال تازهٔ QR می‌آید؛ یک‌بار «اتصال مجدد» بزنید.
+- **تاریخچهٔ واتس‌اپ خالی است**: ورود تاریخچه به‌طور پیش‌فرض خاموش است؛ `WA_FULL_HISTORY=1` را در `.env` بگذارید، سرویس `wa` را دوباره بسازید و با QR تازه وصل شوید.
+- **واتس‌اپ روی `connecting` می‌ماند و در لاگ 428 هست**: واتس‌اپ آی‌پی دیتاسنتر را رد می‌کند؛ سرویس واتس‌اپ را از پروکسی خانگی یا WARP عبور دهید (`docker-compose.override.yml`؛ به‌روزرسان آن را دست نمی‌زند).
+- موارد بیشتر: [docs/troubleshooting.md](docs/troubleshooting.md).
 - لاگ نصب: `/var/log/direct-panel-install.log` و لاگ سرویس‌ها: `direct-panel logs`.
 
 ## نکات امنیتی
 
-- کلیدها فقط در `.env` (root، دسترسی ۶۰۰) و رمزنگاری‌شده در دیتابیس‌اند. از `.env` نسخه بگیرید (در `direct-panel backup` هست).
-- سرویس به‌روزرسانی روی هاست اجرا می‌شود؛ کانتینر پنل docker و git و root ندارد و فقط یک فایل درخواست کوچک می‌گذارد.
+- کلیدها فقط در `.env` (root، دسترسی ۶۰۰) و رمزنگاری‌شده در دیتابیس‌اند و در لاگ‌ها پوشانده می‌شوند. پشتیبان‌ها با کلید خود شما رمز می‌شوند.
+- کانتینرها بدون root، بدون capability، با فایل‌سیستم فقط‌خواندنی، سقف منابع و ایمیج‌های قفل‌شده با digest اجرا می‌شوند.
+- سرویس به‌روزرسانی روی هاست اجرا می‌شود؛ کانتینر پنل docker و git و root ندارد و فقط یک فایل درخواست کوچک می‌گذارد. فقط نسخه‌های امضاشده نصب می‌شوند.
+- ورودها، قفل ورود و تغییر ادمین‌ها در **تنظیمات ← ادمین‌ها ← رویدادهای امنیتی** ثبت می‌شود.
 - این مخزن کلید، حساب، داده مشتری یا آدرس سرور شخصی ندارد.
 
 ## سلب مسئولیت
@@ -357,6 +371,6 @@ direct-panel uninstall --purge    # همه‌چیز را پاک می‌کند (�
 
 ## مجوز
 
-MIT، فایل [LICENSE](LICENSE).
+MIT، فایل [LICENSE](LICENSE). نرم‌افزارهای جانبی و مجوزشان: [THIRD_PARTY.md](THIRD_PARTY.md).
 
 </div>

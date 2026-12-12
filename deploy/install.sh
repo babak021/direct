@@ -43,10 +43,11 @@ MIRROR=${DIRECT_DOCKER_MIRROR:-}; NO_UPDATER=0; NO_FIREWALL=0; ASSUME_YES=0; FOR
 GENERATED_PASS=0; NO_UPDATER_REASON=
 
 args=("$@")
+need() { [ $# -ge 2 ] || { echo "missing value for $opt" >&2; exit 2; }; }
 while [ $# -gt 0 ]; do
   a=$1
   case $a in --*=*) set -- "${a%%=*}" "${a#*=}" "${@:2}";; esac
-  opt=$1; need() { [ $# -ge 2 ] || { echo "missing value for $opt" >&2; exit 2; }; }
+  opt=$1
   case $opt in
     --lang) need "$@"; LANG_UI=$2; shift;;            --domain) need "$@"; DOMAIN=$2; shift;;
     --tz) need "$@"; TZ_NAME=$2; shift;;
