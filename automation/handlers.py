@@ -488,6 +488,26 @@ def pace(_p):
             acc.save(update_fields=["last_send_at", "sent_since_rest", "rest_until"])
 
 
+def clean_tmp(max_age_s=6 * 3600):
+    """Leftovers of crashed uploads/conversions: only our own names (tmp* in the temp dir, *.part/*.tmp in media), older than 6 h."""
+    import tempfile
+    import time
+    cut, n = time.time() - max_age_s, 0
+    for d, ok in ((tempfile.gettempdir(), lambda f: f.startswith("tmp")), (settings.MEDIA_ROOT, lambda f: f.endswith((".part", ".tmp")))):
+        try:
+            names = os.listdir(d)
+        except OSError:
+            continue
+        for f in names:
+            p = os.path.join(d, f)
+            try:
+                if ok(f) and os.path.isfile(p) and not os.path.islink(p) and os.path.getmtime(p) < cut:
+                    os.remove(p); n += 1
+            except OSError:
+                pass
+    return n
+
+
 def retention(now=None):
     """RETENTION_DAYS (env, 0 = keep forever): older conversation data is deleted. Contacts, campaigns and Run rows stay,
     so nobody gets a campaign twice and CRM stage/notes survive; only message texts and finished send records go."""
@@ -509,6 +529,8 @@ def sync(_p):
     retention()
     from publishing import service
     service.poll(zernio.get_post, timezone.now())
+    service.sweep(timezone.now())
+    clean_tmp()
     try:
         zernio.reconcile(0)
     except Exception:  # noqa: BLE001  no key / offline: leave the flags as they are

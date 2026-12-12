@@ -1,24 +1,31 @@
-# Hardening: code baked into images (no source bind-mount), non-root users, no-new-privileges,
-# all Linux capabilities dropped, DB on an internal-only network, only Caddy publishes a port.
+# Hardening: code baked into images (no source bind-mount), non-root users, no-new-privileges, all Linux capabilities dropped,
+# read-only root filesystems (writes only to named volumes + a small /tmp), CPU/RAM/PID caps, healthchecks,
+# base images pinned by digest (refresh: docker pull <tag> && docker image inspect <tag> --format '{{index .RepoDigests 0}}'),
+# DB on an internal-only network, only Caddy publishes a port. Limits are sized for the 1 core / 2 GB customer baseline.
 x-hard: &hard
   restart: unless-stopped
   security_opt: ["no-new-privileges:true"]
   cap_drop: [ALL]
+  read_only: true
+  tmpfs: ["/tmp:size=64m,mode=1777"]
   logging:
     driver: json-file
     options: {max-size: "10m", max-file: "3"}
 
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
+    shm_size: 128m
     environment:
       POSTGRES_DB: direct
       POSTGRES_USER: direct
       POSTGRES_PASSWORD: ${DB_PASSWORD}
     volumes: ["pg:/var/lib/postgresql/data"]
     networks: [dbnet]
+    mem_limit: 512m
+    pids_limit: 200
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "direct"]
       interval: 5s
@@ -29,9 +36,20 @@ services:
     build: .
     extra_hosts: ["host.docker.internal:host-gateway"]   # Studio/analytics model on the host (e.g. 9router)
     env_file: .env
-    command: sh -c "python manage.py migrate --noinput && python manage.py createcachetable && python manage.py collectstatic --noinput -v0 && gunicorn direct.wsgi -b 0.0.0.0:8000 -w 3 --timeout 180 --max-requests 2000 --access-logfile - --access-logformat '%(h)s %(t)s \"%(m)s %(U)s\" %(s)s %(b)s %(L)s'"
-    volumes: ["static:/srv/static", "media:/srv/media", "./.update/ipc:/srv/update"]
+    # uploads up to 300 MB are spooled to disk: /tmp is a real volume here, not RAM
+    tmpfs: []
+    command: sh -c "python manage.py migrate --noinput && python manage.py createcachetable && python manage.py collectstatic --noinput -v0 && gunicorn direct.wsgi -b 0.0.0.0:8000 -w 3 --timeout 180 --max-requests 2000 --worker-tmp-dir /tmp --access-logfile - --access-logformat '%(h)s %(t)s \"%(m)s %(U)s\" %(s)s %(b)s %(L)s'"
+    volumes: ["static:/srv/static", "media:/srv/media", "webtmp:/tmp", "./.update/ipc:/srv/update"]
     networks: [dbnet, front]
+    mem_limit: 768m
+    cpus: 1.0
+    pids_limit: 200
+    healthcheck:   # any answer below 500 = Django serves (before setup every page is a 403 by design)
+      test: ["CMD", "python", "-c", "import sys,urllib.request as u,urllib.error as e\ntry: u.urlopen('http://127.0.0.1:8000/login/',timeout=5)\nexcept e.HTTPError as x: sys.exit(x.code>=500)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 90s
+      retries: 3
     depends_on:
       db:
         condition: service_healthy
@@ -44,6 +62,14 @@ services:
     command: sh -c "sleep 10 && python manage.py runworker"
     volumes: ["media:/srv/media"]
     networks: [dbnet, front]
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 100
+    healthcheck:   # the worker loop has no port: it is alive while its main process runs
+      test: ["CMD-SHELL", "grep -q runworker /proc/1/cmdline"]
+      interval: 60s
+      start_period: 30s
+      retries: 3
     depends_on:
       db:
         condition: service_healthy
@@ -57,18 +83,36 @@ services:
       HOOK_URL: "http://web:8000/hooks/wa/"
     volumes: ["wa_auth:/data"]
     networks: [front]
+    mem_limit: 384m
+    cpus: 0.5
+    pids_limit: 100
+    healthcheck:   # 403 without the secret still proves the HTTP server answers
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/status').then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      start_period: 20s
+      retries: 3
 
   caddy:
     <<: *hard
-    image: caddy:2-alpine
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     cap_add: [NET_BIND_SERVICE]
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS}
       CADDY_TLS: ${CADDY_TLS:-internal}
       DEFAULT_SNI: ${DEFAULT_SNI:-localhost}
     ports: ["${HOST_HTTP_PORT:-80}:80", "${HOST_HTTPS_PORT:-443}:443"]
-    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "static:/srv/static:ro", "media:/srv/media:ro", "caddy:/data"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "static:/srv/static:ro", "media:/srv/media:ro", "caddy:/data", "caddy_config:/config"]
     networks: [front]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 100
+    healthcheck:   # plain HTTP on :80 answers with the HTTPS redirect; TLS by IP has no certificate for 127.0.0.1
+      test: ["CMD-SHELL", "printf 'HEAD / HTTP/1.0\\r\\n\\r\\n' | nc -w 5 127.0.0.1 80 | grep -q '^HTTP/'"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
     depends_on: [web]
 
 networks:
@@ -80,5 +124,7 @@ volumes:
   pg: {}
   static: {}
   media: {}
+  webtmp: {}
   caddy: {}
+  caddy_config: {}
   wa_auth: {}

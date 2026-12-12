@@ -1,4 +1,4 @@
-"""Post lifecycle: outcome from webhook/poll -> status + delete the uploaded files (they are only needed until Zernio published)."""
+"""Post lifecycle: outcome from webhook/poll -> status; uploaded files are kept KEEP_H hours after the post time, then swept."""
 import os
 from django.conf import settings
 from core.redact import redact
@@ -17,12 +17,25 @@ def remove_files(sp):
     sp.media, sp.cover = [], ""
 
 
+KEEP_H = 24  # published/failed media stay this long (Instagram may re-fetch, the owner can still preview), then sweep() deletes them
+
+
 def finish(sp, status, error=""):
     if sp.status != "scheduled":
         return
     sp.status, sp.error = status, redact(error)[:500]
-    remove_files(sp)
-    sp.save(update_fields=["status", "error", "media", "cover"])
+    sp.save(update_fields=["status", "error"])
+
+
+def sweep(now):
+    """Delete files of posts finished more than KEEP_H ago (due_at is when Instagram got them). Called hourly by the worker."""
+    from datetime import timedelta
+    n = 0
+    for sp in ScheduledPost.objects.exclude(status="scheduled").filter(due_at__lt=now - timedelta(hours=KEEP_H)).exclude(media=[], cover=""):
+        remove_files(sp)
+        sp.save(update_fields=["media", "cover"])
+        n += 1
+    return n
 
 
 def on_event(typ, post_id, obj=None):

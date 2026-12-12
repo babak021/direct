@@ -1,13 +1,15 @@
 """Turns reply items into timed Outbound rows that look human."""
 import random
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
+from django.utils import timezone
 
-TEH = ZoneInfo("Asia/Tehran")
+
+def _tz():
+    return timezone.get_default_timezone()   # TIME_ZONE from .env (installer --tz); work hours are local to it
 
 
 def is_open(t, b):
-    lt = t.astimezone(TEH).time()
+    lt = t.astimezone(_tz()).time()
     if b.work_start <= b.work_end:
         return b.work_start <= lt <= b.work_end
     return lt >= b.work_start or lt <= b.work_end  # overnight shift
@@ -16,9 +18,10 @@ def is_open(t, b):
 def next_open(t, b, rnd=random):
     if is_open(t, b):
         return t
-    lt = t.astimezone(TEH)
+    tz = _tz()
+    lt = t.astimezone(tz)
     for d in range(2):
-        start = datetime.combine((lt + timedelta(days=d)).date(), b.work_start, TEH)
+        start = datetime.combine((lt + timedelta(days=d)).date(), b.work_start, tz)
         if start > lt:
             return start + timedelta(seconds=rnd.uniform(0, 600))
     return t

@@ -8,9 +8,13 @@ set -Eeuo pipefail
 REPO=https://github.com/babak021/testagram
 SIGNER='release@direct-panel namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGj+/3JFd//MddBqziqB16OoO1eEEP78ngFrfYqcuDN1'
 if [ "$(id -u)" != 0 ]; then
-  # re-run with the ORIGINAL arguments; a script read from a pipe / <(curl) cannot be re-opened by sudo
-  [ -f "$0" ] && command -v sudo >/dev/null && exec sudo -E bash "$0" "$@"
-  echo "Run as root / با root اجرا کنید:  sudo -i  then run the same command again" >&2; exit 1
+  # re-run as root with the ORIGINAL arguments. `bash <(curl …)` gives $0=/dev/fd/N, which sudo cannot reopen: fetch a copy first.
+  command -v sudo >/dev/null || { echo "Run as root / با root اجرا کنید:  su -  then run the same command again" >&2; exit 1; }
+  self=$0
+  if [ ! -f "$self" ] || [[ $self == /dev/fd/* || $self == /proc/* ]]; then
+    self=$(mktemp); curl -fsSL "https://raw.githubusercontent.com/babak021/testagram/main/install.sh" -o "$self" || { echo "download failed; run as root" >&2; exit 1; }
+  fi
+  exec sudo -E bash "$self" "$@"
 fi
 DIR=${DIRECT_DIR:-/opt/direct-panel}; TOKEN=${GITHUB_TOKEN:-}
 pass=()

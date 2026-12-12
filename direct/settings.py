@@ -42,7 +42,7 @@ DATABASES = {"default": {
     "PASSWORD": os.environ["DB_PASSWORD"], "HOST": os.environ.get("DB_HOST", "db"), "PORT": "5432",
 }}
 LANGUAGE_CODE = "fa-ir"
-TIME_ZONE = os.environ.get("TIME_ZONE", "Asia/Tehran")
+TIME_ZONE = os.environ.get("TIME_ZONE") or "UTC"   # set by the installer (--tz, default: the server's own zone)
 USE_I18N = True
 USE_TZ = True
 STATIC_URL = "/static/"

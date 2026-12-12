@@ -87,7 +87,7 @@ class Humanize(TestCase):
         self.c = Contact.objects.create(account=self.acc, external_id="u")
 
     def at(self, h, m=0):
-        return timezone.make_aware(timezone.datetime(2026, 12, 10, h, m), humanize.TEH)
+        return timezone.make_aware(timezone.datetime(2026, 12, 10, h, m), humanize._tz())
 
     def test_delay_range_and_order(self):
         now = self.at(12)
@@ -99,7 +99,7 @@ class Humanize(TestCase):
 
     def test_off_hours_hold(self):
         rows = humanize.plan([{"text": "x"}], self.c, self.b, self.at(2), None, rnd=Random(1))
-        lt = rows[0].due_at.astimezone(humanize.TEH)
+        lt = rows[0].due_at.astimezone(humanize._tz())
         self.assertEqual(lt.hour, 9)
 
     def test_deadline_saves(self):

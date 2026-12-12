@@ -71,20 +71,23 @@ class Schedule(TestCase):
         from django.conf import settings
         return settings.MEDIA_ROOT
 
-    def test_files_removed_after_published_webhook(self):
+    def test_files_kept_24h_after_publish_then_swept(self):
         self.create("post", "a.jpg", JPG, "image/jpeg")
         sp = ScheduledPost.objects.get()
         self.assertEqual(len(os.listdir(self.settings_media())), 1)
         on_event({"src": "zernio", "ev": {"type": "post.published", "data": {"post": {"id": "zp1"}}}})
         sp.refresh_from_db()
-        self.assertEqual((sp.status, sp.media), ("published", []))
-        self.assertEqual(os.listdir(self.settings_media()), [])
+        self.assertEqual((sp.status, len(sp.media)), ("published", 1))
+        self.assertEqual(service.sweep(sp.due_at + timedelta(hours=23)), 0); self.assertEqual(len(os.listdir(self.settings_media())), 1)
+        self.assertEqual(service.sweep(sp.due_at + timedelta(hours=25)), 1)
+        sp.refresh_from_db(); self.assertEqual(sp.media, []); self.assertEqual(os.listdir(self.settings_media()), [])
 
     def test_failed_webhook_and_cancel_removes_file(self):
         self.create("post", "a.jpg", JPG, "image/jpeg")
         on_event({"src": "zernio", "ev": {"type": "post.failed", "data": {"post": {"id": "zp1", "error": "boom"}}}})
         sp = ScheduledPost.objects.get()
         self.assertEqual((sp.status, sp.error), ("failed", "boom"))
+        service.sweep(sp.due_at + timedelta(hours=25))
         self.create("story", "s.jpg", JPG, "image/jpeg")
         with mock.patch("channels_.zernio.delete_post") as dp:
             self.client.post(f"/posts/{ScheduledPost.objects.latest('id').pk}/delete/")

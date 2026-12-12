@@ -348,6 +348,13 @@ bash "$ROOT/deploy/install-updater.sh" >/dev/null 2>&1 || mkdir -p "$ROOT/.updat
 compose_up || { printf '\n'; die build_fail; }
 wait_web || { say unhealthy; docker compose logs --tail=40 web 2>&1 || true; exit 1; }
 ok healthy
+ssl_check() {  # through Caddy, as a visitor: a domain must present a TRUSTED certificate (ACME can take a minute)
+  local url; url=$(envv PUBLIC_URL)
+  if is_ip "$DOMAIN"; then curl -sk -o /dev/null --max-time 10 --resolve "$DOMAIN:$HTTPS_PORT:127.0.0.1" "$url/login/" && ok ssl_self || warn ssl_bad "$url"; return 0; fi
+  for _ in $(seq 1 20); do curl -s -o /dev/null --max-time 10 --resolve "$DOMAIN:$HTTPS_PORT:127.0.0.1" "$url/login/" && { ok ssl_ok "$DOMAIN"; return 0; }; sleep 6; done
+  warn ssl_bad "$url"; docker compose logs --tail=15 caddy 2>&1 | grep -iE "acme|certificate|error" | tail -5 >&2 || true
+}
+ssl_check
 if [ "$MODE" != repair ]; then configure_panel; setup_firewall; setup_updater; fi
 chmod +x "$ROOT/deploy/panel.sh"
 cur=$(readlink -f /usr/local/bin/direct-panel 2>/dev/null || true)

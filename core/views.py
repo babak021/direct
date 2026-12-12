@@ -787,7 +787,7 @@ def _zbody(sp):
     return {"content": sp.caption,
             "mediaItems": [{"type": "video" if p.endswith(".mp4") else "image", "url": settings.PUBLIC_URL + p} for p in sp.media],
             "platforms": [{"platform": "instagram", "accountId": a.external_id, **({"platformSpecificData": opts} if opts else {})} for a in sp.accounts.all()],
-            "scheduledFor": sp.due_at.isoformat(), "timezone": "Asia/Tehran"}
+            "scheduledFor": sp.due_at.isoformat(), "timezone": settings.TIME_ZONE}
 
 
 KINDS = {"post": ("post", "post"), "carousel": ("post", "carousel"), "reel": ("post", "reel"), "story": ("story", "story"), "trial": ("trial", "reel")}
