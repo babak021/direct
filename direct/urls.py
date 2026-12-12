@@ -12,6 +12,7 @@ from crm import views as crm
 
 urlpatterns = [
     path("setup/", setup, name="setup"),
+    path("healthz", __import__("core.health", fromlist=["view"]).view, name="healthz"),
     path("login/", ThrottledLogin.as_view(template_name="login.html"), name="login"),
     path("logout/", auth.LogoutView.as_view(), name="logout"),
     path("", v.dashboard, name="dashboard"),

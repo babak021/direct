@@ -54,6 +54,10 @@ if(b){m.textContent=j.msg||"در حال به‌روزرسانی…";m.className=
     <div class="field"><label for="au">نام کاربری</label><input id="au" name="username" dir="ltr" autocomplete="off" required></div>
     <div class="field"><label for="ap">رمز عبور</label><input id="ap" name="password" type="password" dir="ltr" autocomplete="new-password" required><span class="help">حداقل ۸ کاراکتر انگلیسی با حرف بزرگ، کوچک، عدد و کاراکتر خاص</span></div>
     <button class="btn pr">افزودن</button></form>
+  <div class="g pad sfull"><h2>رویدادهای امنیتی</h2><p class="help" style="margin-bottom:10px">ورودها، تلاش‌های ناموفق، تغییر ادمین‌ها و به‌روزرسانی؛ ۹۰ روز نگه داشته می‌شود.</p>
+    {% for e in events %}<div class="row2 sev sev-{{ e.kind }}"><span class="tag{% if e.kind == 'login_fail' or e.kind == 'lockout' or e.kind == 'denied' %} err{% endif %}">{{ e.get_kind_display }}</span><bdi class="ltr" style="flex:1">{{ e.user|default:"—" }}{% if e.detail %} · {{ e.detail }}{% endif %}</bdi><bdi class="ltr t2">{{ e.ip }}</bdi><span class="t2">{{ e.at|dd }}</span></div>
+    {% empty %}<div class="empty">رویدادی ثبت نشده است</div>{% endfor %}
+  </div>
 </div>
 {% else %}
 <div class="sgrid accs">

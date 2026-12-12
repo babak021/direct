@@ -526,11 +526,15 @@ def retention(now=None):
 def sync(_p):
     from automation.models import SeenEvent
     SeenEvent.objects.filter(created__lt=timezone.now() - timedelta(days=7)).delete()
+    from core.models import SecurityEvent
+    SecurityEvent.objects.filter(at__lt=timezone.now() - timedelta(days=90)).delete()
     retention()
     from publishing import service
     service.poll(zernio.get_post, timezone.now())
     service.sweep(timezone.now())
     clean_tmp()
+    from core import health
+    health.watch()
     try:
         zernio.reconcile(0)
     except Exception:  # noqa: BLE001  no key / offline: leave the flags as they are

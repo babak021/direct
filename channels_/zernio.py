@@ -14,11 +14,27 @@ class ZernioError(Exception):
         self.code = code
 
 
+COOL = "zernio:cooldown"   # shared by web + worker (DB cache): after a 429 nobody calls Zernio until it ends
+
+
+def _cooldown(seconds):
+    from django.core.cache import cache
+    import time
+    s = max(5, min(int(seconds or 15), 3600))
+    cache.set(COOL, time.time() + s, s)
+    return s
+
+
 def call(method, path, base=V2, idem=None, key=None, **kw):
     from django.conf import settings
+    from django.core.cache import cache
+    import time
     key = key or settings.ZERNIO_API_KEY or Setting.get("zernio_key")
     if not key:
         raise ZernioError("سرویس اتصال پیکربندی نشده است", "no_key")
+    until = cache.get(COOL)
+    if until and until > time.time():
+        raise Retry(int(until - time.time()) + 1)
     h = {"Authorization": f"Bearer {key}"}
     if method != "GET":
         h["Idempotency-Key"] = idem or str(uuid.uuid4())
@@ -27,7 +43,11 @@ def call(method, path, base=V2, idem=None, key=None, **kw):
     except requests.RequestException:
         raise Retry(60)
     if r.status_code == 429:
-        raise Retry(int(r.headers.get("Retry-After", 15)))
+        try:
+            wait = int(float(r.headers.get("Retry-After", 15)))
+        except ValueError:
+            wait = 15
+        raise Retry(_cooldown(wait))
     if r.status_code >= 500:
         raise Retry(60)
     body = r.json() if r.content else {}

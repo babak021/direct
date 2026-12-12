@@ -58,3 +58,30 @@ class Notice(models.Model):
 
     class Meta:
         ordering = ["-created"]
+
+
+class SecurityEvent(models.Model):
+    """Who did what security-relevant thing, from where. Kept 90 days (pruned by the worker's sync job). No secrets, ever."""
+    KINDS = [("login_ok", "ورود موفق"), ("login_fail", "ورود ناموفق"), ("lockout", "قفل ورود"), ("logout", "خروج"),
+             ("setup", "ساخت سوپرادمین"), ("admin_add", "افزودن ادمین"), ("admin_del", "حذف ادمین"),
+             ("update", "درخواست به‌روزرسانی"), ("import", "ورود فایل کمپین"), ("denied", "دسترسی رد شد")]
+    kind = models.CharField(max_length=12, choices=KINDS, db_index=True)
+    user = models.CharField(max_length=64, blank=True)
+    ip = models.CharField(max_length=45, blank=True)
+    detail = models.CharField(max_length=200, blank=True)
+    at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-at"]
+
+    @classmethod
+    def log(cls, kind, request=None, user="", detail=""):
+        from core.redact import redact
+        ip = ""
+        if request is not None:
+            ip = (request.META.get("HTTP_X_FORWARDED_FOR") or request.META.get("REMOTE_ADDR", "")).split(",")[0].strip()[:45]
+            user = user or (request.user.get_username() if getattr(request, "user", None) and request.user.is_authenticated else "")
+        try:
+            cls.objects.create(kind=kind, user=str(user)[:64], ip=ip, detail=redact(detail)[:200])
+        except Exception:  # noqa: BLE001  logging must never break the action it records
+            pass

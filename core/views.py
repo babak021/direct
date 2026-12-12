@@ -1,10 +1,12 @@
 import os
+import secrets
 import re
 import uuid
 from datetime import timedelta, datetime
 from django import forms
 from django.core.files.uploadedfile import UploadedFile
 from django.conf import settings
+from django.core.cache import cache
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
@@ -20,7 +22,7 @@ from automation import engine, flow as flowmod, voice
 from automation.models import Contact, Outbound, Rule
 from channels_ import telegram, whatsapp, zernio
 from channels_.models import LIMITS, Account
-from core.models import Behavior, Setting
+from core.models import Behavior, SecurityEvent, Setting
 from core.security import to_int
 from publishing import service
 from publishing.models import ScheduledPost
@@ -810,6 +812,10 @@ def post_new(request):
             f.data = f.data.copy(); f.data["type"] = "story"
         elif tab == "trial":
             f.data = f.data.copy(); f.data["type"] = "reel"
+        nonce = (request.POST.get("nonce") or "")[:64]
+        if nonce and not cache.add(f"post-nonce:{nonce}", 1, 6 * 3600):   # same form sent twice (double click, refresh, retry)
+            messages.info(request, "این پست قبلاً ثبت شده است")
+            return redirect(f"/posts/?type={tab}")
         if f.is_valid():
             t, paths = f.cleaned_data["type"], []
             try:
@@ -853,7 +859,7 @@ def post_new(request):
     now_l = timezone.localtime().replace(second=0, microsecond=0)
     k0 = kind if kind in KINDS else ("story" if tab == "story" else "trial" if tab == "trial" else (f["type"].value() if f["type"].value() in ("carousel", "reel") else "post"))
     days = [(now_l + timedelta(days=i)) for i in range(4)]
-    return render(request, "post_new.html", {"f": f, "tab": tab, "ahead": service.MAX_AHEAD_H, "section": "schedule",
+    return render(request, "post_new.html", {"nonce": secrets.token_urlsafe(16), "f": f, "tab": tab, "ahead": service.MAX_AHEAD_H, "section": "schedule",
                                              "ptabs": [(k, l, _plist(k).count()) for k, l in PTABS], "now_l": now_l.strftime("%Y-%m-%dT%H:%M"), "kind0": k0, "days": days,
                                              "kinds": [("post", "پست"), ("carousel", "اسلاید"), ("reel", "ریلز"), ("story", "استوری"), ("trial", "ریلز ترایل")],
                                              "init_due": (f["due_at"].value() or "") if request.method == "POST" else "",
@@ -1300,15 +1306,19 @@ def settings_page(request):
         if act == "camp_export":
             return _camp_export(request)
         if act == "camp_import":
+            SecurityEvent.log("import", request, detail=getattr(request.FILES.get("file"), "name", "")[:80])
             _camp_import(request)
         elif act == "upd_apply" and not request.user.is_superuser:
+            SecurityEvent.log("denied", request, detail="update")
             messages.error(request, "این بخش برای شما در دسترس نیست")
         elif act == "upd_apply":
+            SecurityEvent.log("update", request)
             _upd_act(request)
         elif act == "calendar" and request.POST.get("calendar") in ("jalali", "gregorian"):
             Setting.put("calendar", request.POST["calendar"])
             messages.success(request, "تقویم ذخیره شد")
         elif act in ("admin_add", "admin_del") and not request.user.is_superuser:
+            SecurityEvent.log("denied", request, detail=act)
             messages.error(request, "این بخش برای شما در دسترس نیست")
         elif act == "admin_add":
             from core.setup import USERNAME_RE, password_problems
@@ -1319,10 +1329,14 @@ def settings_page(request):
                 messages.error(request, "رمز: " + "، ".join(password_problems(pw)))
             else:
                 User.objects.create_user(u, password=pw, is_staff=False, is_superuser=False)
+                SecurityEvent.log("admin_add", request, detail=u)
                 messages.success(request, "ادمین اضافه شد")
         elif act == "admin_del":
             if User.objects.count() > 1 and str(request.user.pk) != request.POST.get("pk"):
-                User.objects.filter(pk=request.POST.get("pk")).delete()
+                gone = User.objects.filter(pk=to_int(request.POST.get("pk"))).first()
+                if gone:
+                    SecurityEvent.log("admin_del", request, detail=gone.username)
+                    gone.delete()
                 messages.success(request, "ادمین حذف شد")
             else:
                 messages.error(request, "حذف ممکن نیست (خودتان یا آخرین ادمین)")
@@ -1350,6 +1364,8 @@ def settings_page(request):
         except Exception:  # noqa: BLE001  no key / offline: show what we have
             pass
     by = {k: list(Account.objects.filter(kind=k)) for k in LIMITS}
+    if tab == "admins":
+        extra["events"] = SecurityEvent.objects.all()[:50]
     return render(request, "settings.html", {"tab": tab, "admins": User.objects.order_by("date_joined"), "cal": Setting.get("calendar", "jalali"),
                   "by": by, "LIMITS": LIMITS, "wa": whatsapp.status(),
                   "news_src": "\n".join(__import__("insights.news", fromlist=["x"]).sources()), **extra})

@@ -331,15 +331,21 @@ def restart(names):
     compose("up", "-d", "--force-recreate", *[n for n in names if n != "build"])
 
 
+HEALTH_PY = ("import urllib.request as u, urllib.error as e\n"
+             "try: print(u.urlopen('http://127.0.0.1:8000/login/', timeout=5).status)\n"
+             "except e.HTTPError as x: print(x.code)\n"
+             "except Exception: print(0)")
+
+
 def healthy(wait=150):
     end = time.time() + wait
     while time.time() < end:
-        r = subprocess.run(["docker", "compose", "exec", "-T", "web", "python", "-c", "import urllib.request as u;print(u.urlopen('http://127.0.0.1:8000/login/',timeout=5).status)"],
-                           cwd=ROOT, capture_output=True, text=True)
-        if r.stdout.strip() == "200":
+        r = subprocess.run(["docker", "compose", "exec", "-T", "web", "python", "-c", HEALTH_PY], cwd=ROOT, capture_output=True, text=True)
+        if r.stdout.strip().isdigit() and 200 <= int(r.stdout.strip()) < 500:   # 403 before setup is still a working Django
             time.sleep(15)                                   # catch a crash loop right after start
             run = subprocess.run(["docker", "compose", "ps", "--status", "running", "--services"], cwd=ROOT, capture_output=True, text=True).stdout.split()
-            return all(s in run for s in ("web", "worker"))
+            bad = subprocess.run(["docker", "compose", "ps", "--filter", "health=unhealthy", "--services"], cwd=ROOT, capture_output=True, text=True).stdout.split()
+            return all(s in run for s in ("web", "worker")) and not bad
         time.sleep(5)
     return False
 

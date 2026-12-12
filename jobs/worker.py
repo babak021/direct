@@ -32,7 +32,7 @@ def run_once():
             HANDLERS[job.kind](job.payload)
             job.status = "done"
         except Retry as r:
-            job.run_at = timezone.now() + timedelta(seconds=r.seconds)
+            job.run_at = timezone.now() + timedelta(seconds=min(r.seconds, 3600))
         except Exception:
             job.attempts += 1
             job.error = redact(traceback.format_exc())[-2000:]

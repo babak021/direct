@@ -4,7 +4,7 @@
 {% endblock %}
 {% block content %}
 <form method="post" enctype="multipart/form-data" id="pf" class="cmp mc">
-{% csrf_token %}
+{% csrf_token %}<input type="hidden" name="nonce" value="{{ nonce }}">
 <div class="top"><a class="btn sm back" href="{% url 'posts' %}?type={{ tab }}">→ بازگشت به لیست</a><div><h1 class="mc-title" id="ttl">زمان‌بندی</h1></div></div>
 {% include "_post_nav.html" %}
 <div class="mc-bar">
@@ -185,7 +185,8 @@
   var start=init?new Date(init.replace('T',' ').replace(/-/g,'/')):new Date(nowL().getTime()+90*60000);
   if(!init)start.setMinutes(Math.ceil(start.getMinutes()/5)*5,0,0);
   setDue(start);[dDay,dH,dM].forEach(function(e){e.addEventListener('change',check)});check();setInterval(check,30000);
-  F.addEventListener('submit',function(e){if(!check()){e.preventDefault();dDay.focus()}});
+  F.addEventListener('submit',function(e){if(!check()){e.preventDefault();dDay.focus();return}if(F.dataset.sent){e.preventDefault();return}F.dataset.sent=1;var b=F.querySelector('button[type=submit],button:not([type])');if(b){b.disabled=true;b.setAttribute('aria-busy','true')}});
+  window.addEventListener('pageshow',function(ev){if(ev.persisted){delete F.dataset.sent;F.querySelectorAll('button[aria-busy]').forEach(function(b){b.disabled=false;b.removeAttribute('aria-busy')})}});
   /* ---- caption: Instagram standard 2200 chars / 30 hashtags ---- */
   var cc=document.getElementById('ccnt');
   function capInfo(){var n=cap.value.length,t=(cap.value.match(/#[\w\u0600-\u06FF\u200c]+/g)||[]).length;

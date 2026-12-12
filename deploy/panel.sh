@@ -55,6 +55,9 @@ if not Account.objects.exists(): print('no account connected yet')
 print('jobs:', {s: Job.objects.filter(status=s).count() for s in ('queued', 'failed')})
 print('outbound:', {s: Outbound.objects.filter(status=s).count() for s in ('pending', 'held', 'sent', 'failed', 'expired')})
 print('bot paused:', Behavior.load().paused)
+from core import health; s = health.snapshot()
+print('server: disk free %s%% (%s GB), ram free %s of %s MB, load %s on %s cpu' % (s['disk_free_pct'], s['disk_free_gb'], s['ram_free_mb'], s['ram_total_mb'], s['load1'], s['cpus']))
+print('PROBLEMS:', ', '.join(s['problems'])) if s['problems'] else None
 for j in Job.objects.filter(status='failed').order_by('-id')[:3]: print('FAILED JOB', j.kind, ((j.error or '').strip().splitlines() or [''])[-1][:160])
 for o in Outbound.objects.filter(status='failed').order_by('-id')[:3]: print('FAILED SEND', o.contact.account.kind, (o.error or '')[:160])
 " 2>&1 | tail -20 || bad=1

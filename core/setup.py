@@ -104,6 +104,8 @@ def setup(request):
         except IntegrityError:
             raise Http404
         request.session.pop("setup_t", None)
+        from core.models import SecurityEvent
+        SecurityEvent.log("setup", request, user=d["username"])
         return redirect("login")
     return render(request, "setup.html", {"f": f})
 
@@ -115,6 +117,6 @@ class SetupMiddleware:
 
     def __call__(self, request):
         p = request.path
-        if not p.startswith(("/setup/", "/static/", "/media/", "/hooks/")) and setup_open():
+        if not p.startswith(("/setup/", "/static/", "/media/", "/hooks/", "/healthz")) and setup_open():
             return redirect("/setup/")
         return self.get_response(request)

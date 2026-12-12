@@ -21,17 +21,24 @@ class ThrottledLogin(auth.LoginView):
 
     def post(self, request, *a, **kw):
         if any((cache.get(k) or 0) >= MAX_FAILS for k in self._keys()):
+            from core.models import SecurityEvent
+            SecurityEvent.log("lockout", request, user=(request.POST.get("username") or "")[:64])
             return HttpResponse("تعداد تلاش‌های ناموفق زیاد است. ۱۵ دقیقه دیگر دوباره امتحان کنید.", status=429)
         return super().post(request, *a, **kw)
 
     def form_invalid(self, form):
+        from core.models import SecurityEvent
+        SecurityEvent.log("login_fail", self.request, user=(self.request.POST.get("username") or "")[:64])
         for k in self._keys():
             cache.set(k, (cache.get(k) or 0) + 1, LOCK_S)
         return super().form_invalid(form)
 
     def form_valid(self, form):
         cache.delete_many(list(self._keys()))
-        return super().form_valid(form)
+        r = super().form_valid(form)
+        from core.models import SecurityEvent
+        SecurityEvent.log("login_ok", self.request)
+        return r
 
 
 def to_int(v, default=None, hi=2_000_000_000):
