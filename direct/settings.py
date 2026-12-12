@@ -15,11 +15,11 @@ INSTALLED_APPS = [
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
-    "core.security.NullByteGuard",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "core.security.NullByteGuard",
     "core.setup.SetupMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -40,6 +40,8 @@ WSGI_APPLICATION = "direct.wsgi.application"
 DATABASES = {"default": {
     "ENGINE": "django.db.backends.postgresql", "NAME": "direct", "USER": "direct",
     "PASSWORD": os.environ["DB_PASSWORD"], "HOST": os.environ.get("DB_HOST", "db"), "PORT": "5432",
+    # keep connections open between requests: a new PostgreSQL connection per request was the main cost under load
+    "CONN_MAX_AGE": 60, "CONN_HEALTH_CHECKS": True,
 }}
 LANGUAGE_CODE = "fa-ir"
 TIME_ZONE = os.environ.get("TIME_ZONE") or "UTC"   # set by the installer (--tz, default: the server's own zone)

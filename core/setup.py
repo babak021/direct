@@ -83,7 +83,8 @@ def setup_open():
 def _token_ok(request):
     tok = settings.SETUP_TOKEN
     given = request.GET.get("t") or request.POST.get("t") or request.session.get("setup_t", "")
-    if tok and hmac.compare_digest(tok, given):
+    given = str(given or "")
+    if tok and hmac.compare_digest(tok.encode(), given.encode()):
         request.session["setup_t"] = given
         return True
     return False

@@ -1,3 +1,4 @@
+from urllib.parse import urlencode
 """Small CRM: who the customers are (collected from the chats), a few facts the operator adds, and simple statistics. No orders, no money."""
 import datetime as dt
 import re
@@ -90,7 +91,7 @@ def customers(request):
     due = Profile.objects.filter(follow_at__lte=today).count()
     keep = {k: v for k, v in g.items() if k != "page" and v}
     return render(request, "crm.html", {"page": page, "rows": rows, "stages": [(k, v, counts[k], STAGE_COL[k]) for k, v in STAGES], "plats": [(k, v[0]) for k, v in PLAT.items()],
-                                        "total": sum(counts.values()), "due": due, "f": g, "qs": "&".join(f"{k}={v}" for k, v in keep.items()), "section": "crm",
+                                        "total": sum(counts.values()), "due": due, "f": g, "qs": urlencode(keep), "section": "crm",
                                         "all_tags": sorted({t for ts in Profile.objects.values_list("tags", flat=True) for t in ts})[:40]})
 
 

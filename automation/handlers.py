@@ -15,12 +15,25 @@ from jobs.worker import Retry, handler
 from . import ai, engine, flow as flowmod, gate, humanize
 from .models import Contact, Inbound, Outbound, Rule, Run
 
+def _idem(o):
+    """Zernio idempotency key: unique per install too (ids restart at 1 after a reinstall on the same Zernio team)."""
+    import hashlib
+    return f"out:{hashlib.sha256(settings.SECRET_KEY.encode()).hexdigest()[:10]}:{o.id}"
+
+
 ZERNIO_DAILY_MAX = 330  # 10,000 outbound DMs per month / 30 days (docs.zernio.com/pricing/inbox)
 
 STOP_WORDS = {"لغو", "stop", "استاپ"}
 
 
 # ---------- normalise -------------------------------------------------------
+def _h(obj):
+    """Stable key for an event without an id (never 'None': that would drop every later id-less event as a duplicate)."""
+    import hashlib
+    import json
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()[:40]
+
+
 def _zernio(ev):
     """Return list of dicts {account, sender, name, username, conv, kind, text, comment_id, media_id, ext}.
     Accepts v2 (type/data.object) and v1 (event/message) payload shapes."""
@@ -51,7 +64,7 @@ def _zernio(ev):
                      username=(obj.get("sender") or {}).get("username", ""),
                      conv=obj.get("conversationId") or (ev.get("conversation") or {}).get("id", ""),
                      kind=kind, text=obj.get("message") or obj.get("text") or "", comment_id="", media_id="",
-                     ext=f"zm:{obj.get('id')}")]
+                     ext=f"zm:{obj.get('id') or _h(obj)}")]
     if typ == "comment.received":
         frm = obj.get("from") or obj.get("author") or {}
         if frm.get("isOwner"):
@@ -59,7 +72,7 @@ def _zernio(ev):
         return [dict(account=acc, sender=frm.get("id"), name=frm.get("name") or "", username=frm.get("username") or "",
                      conv="", kind="live" if data.get("isLive") else "comment", text=obj.get("message") or obj.get("text") or "",
                      comment_id=obj.get("id") or "", media_id=(data.get("post") or {}).get("platformPostId", ""),
-                     ext=f"zc:{obj.get('id')}")]
+                     ext=f"zc:{obj.get('id') or _h(obj)}")]
     if typ in ("message.sent", "message.failed"):
         return []
     return []
@@ -97,16 +110,17 @@ def on_event(p):
     for it in items:
         if not it["sender"]:
             continue
-        c, _ = Contact.objects.get_or_create(account=it["account"], external_id=str(it["sender"]))
-        c.name = c.name or it["name"]
-        c.username = c.username or it["username"]
+        c, _ = Contact.objects.get_or_create(account=it["account"], external_id=str(it["sender"])[:64])
+        c.name = c.name or str(it["name"] or "")[:120]       # provider strings are untrusted: never longer than the column
+        c.username = c.username or str(it["username"] or "")[:120]
         if it["conv"]:
-            c.conversation_id = it["conv"]
+            c.conversation_id = str(it["conv"])[:64]
         if it["account"].kind == "wa" and not c.phone:
-            c.phone = "+" + str(it["sender"]).split("@")[0]
+            c.phone = ("+" + str(it["sender"]).split("@")[0])[:20]
         if it["kind"] != "comment":
             c.last_inbound = now
-        c.save()
+        # only the fields this handler owns: a full save would undo a handoff/opt-out/flow state written at the same moment
+        c.save(update_fields=["name", "username", "conversation_id", "phone", "last_inbound"])
         try:
             with transaction.atomic():
                 Inbound.objects.create(contact=c, kind=it["kind"], text=it["text"], comment_id=it["comment_id"],
@@ -115,7 +129,8 @@ def on_event(p):
             continue
         b = Behavior.load()
         due = now + timedelta(seconds=b.debounce_s)
-        pend = Job.objects.filter(kind="think", status="queued", payload__contact=c.id).first()
+        # skip a think job another worker is running right now: it cannot see this message, so a new one must be queued
+        pend = Job.objects.select_for_update(skip_locked=True).filter(kind="think", status="queued", payload__contact=c.id).first()
         if pend:  # user still typing: push the decision back
             pend.run_at = due
             pend.save(update_fields=["run_at"])
@@ -151,8 +166,21 @@ def _remind(rule, c, b, kind, comment_id):
     _queue(c, items, b, kind, rule.instant)
 
 
-def _queue(c, items, b, kind, instant, run=None):
-    rows = humanize.plan(items, c, b, timezone.now(), _deadline(c, kind), instant=instant,
+AI_PER_CONTACT_DAY = 30
+
+
+def _ai_budget(c):
+    from django.core.cache import cache
+    k = f"ai:{c.id}:{timezone.localdate()}"
+    cache.add(k, 0, 86400)
+    try:
+        return cache.incr(k) <= AI_PER_CONTACT_DAY
+    except ValueError:
+        return True
+
+
+def _queue(c, items, b, kind, instant, run=None, deadline=None):
+    rows = humanize.plan(items, c, b, timezone.now(), deadline or _deadline(c, kind), instant=instant,
                          comment=kind in ("comment", "live"))
     for r in rows:
         r.run = run
@@ -181,10 +209,12 @@ def think(p):
         return
     b = Behavior.load()
     last = engine.norm(new[-1].text)
-    if last in STOP_WORDS:
-        c.opted_out = True
-        c.save(update_fields=["opted_out"])
-        _queue(c, [{"action": "dm", "text": "لغو شد. دیگر پیام خودکار دریافت نمی‌کنید."}], b, "dm", True)
+    if last in STOP_WORDS and not c.human:   # with a human operator «لغو» is just a word in the chat
+        if not c.opted_out:
+            c.opted_out = True
+            c.save(update_fields=["opted_out"])
+            if c.account.kind != "ig" or c.conversation_id:
+                _queue(c, [{"action": "dm", "text": "لغو شد. دیگر پیام خودکار دریافت نمی‌کنید."}], b, "dm", True)
         return
     if c.human or c.opted_out:
         return
@@ -230,6 +260,9 @@ def think(p):
                 _handoff(c, text)
                 continue
         if not rule and kind in ("dm", "welcome") and c.account.kind in ("tg", "wa") and Setting.get(f"mode_{c.account.kind}") == "ai":
+            if not _ai_budget(c):   # model calls cost money: bounded per person per day, then a human takes over
+                _handoff(c, text)
+                continue
             try:
                 ans = ai.reply(c.account.kind, text, c)
             except Exception as e:  # provider down or key wrong: stay silent, never loop
@@ -237,7 +270,7 @@ def think(p):
                 logging.getLogger(__name__).warning("ai reply failed: %s", e)
                 continue
             if ans:
-                _queue(c, [{"action": "dm", "text": ans}], b, "dm", False)
+                _queue(c, [{"action": "dm", "text": ans}], b, "dm", False, deadline=timezone.now() + timedelta(hours=6))
             continue
         if not rule:
             continue
@@ -364,14 +397,14 @@ def _send(o):
     if o.action == "voice":
         stem = os.path.join("/srv/media", x["voice"])
         if acc.kind == "ig":
-            zernio.send_dm(acc.external_id, c.conversation_id, "", attachment=f"{settings.PUBLIC_URL}/media/{x['voice']}.m4a", idem=f"out:{o.id}")
+            zernio.send_dm(acc.external_id, c.conversation_id, "", attachment=f"{settings.PUBLIC_URL}/media/{x['voice']}.m4a", idem=_idem(o))
         elif acc.kind == "wa":
             _wa_sent(o, whatsapp.send_voice(c.external_id, stem + ".ogg"))
         else:
             telegram.send_voice(acc, c.external_id, stem + ".ogg")
         return
     if acc.kind == "ig":
-        idem = f"out:{o.id}"
+        idem = _idem(o)
         if o.action == "private_reply":
             zernio.private_reply(o.comment_id, o.text, idem)
         elif o.action == "public_reply":
@@ -414,10 +447,9 @@ def pace(_p):
     if b.pause_until and b.pause_until <= now:
         b.paused, b.pause_until = False, None
         b.save(update_fields=["paused", "pause_until"])
-    if b.paused:
+    if b.paused:   # bot replies wait; the operator's own manual replies still go out
         Outbound.objects.filter(status="pending", manual=False).update(status="held")
-        return
-    held = list(Outbound.objects.filter(status="held").order_by("due_at", "seq"))
+    held = [] if b.paused else list(Outbound.objects.filter(status="held").order_by("due_at", "seq"))
     if held:
         t = humanize.next_open(now, b)
         for i, o in enumerate(held):
@@ -430,7 +462,7 @@ def pace(_p):
         o.save(update_fields=["status", "error"])
     # typing indicators
     for o in Outbound.objects.select_related("contact__account").filter(
-            status="pending", typed=False, typing_at__lte=now, due_at__gt=now)[:20]:
+            status="pending", typed=False, typing_at__lte=now, due_at__gt=now)[:3]:   # cosmetic: never let it delay real sends
         _typing(o)
         Outbound.objects.filter(pk=o.pk).update(typed=True)
     # one send per account per tick
@@ -448,8 +480,8 @@ def pace(_p):
                 continue
             q = Outbound.objects.select_related("contact__account").filter(
                 contact__account=acc, status="pending", due_at__lte=now)
-            if resting:
-                q = q.filter(manual=True)  # resting means resting: only the operator's own manual replies go out
+            if resting or b.paused:
+                q = q.filter(manual=True)  # resting/paused: only the operator's own manual replies go out
             cap = b.wa_daily_cap if acc.kind == "wa" else b.daily_cap
             scope = Outbound.objects.filter(status="sent", manual=False, sent_at__gte=day_start)
             if acc.kind == "ig":  # Zernio's 10,000/month allowance is per team, so Instagram accounts share one daily ceiling

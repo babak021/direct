@@ -2,6 +2,7 @@
 import datetime as dt
 from datetime import timedelta
 from django.core.cache import cache
+from django.db.models import Q
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from automation.models import Contact, Outbound
@@ -48,7 +49,8 @@ def _msg(acc, it, now):
     mine, via = bool(it.get("mine")), ""
     if mine:
         o = Outbound.objects.filter(extra__wa_id=wid).first()
-        busy = Outbound.objects.filter(contact=c, status__in=("pending", "sent"), due_at__gte=now - timedelta(seconds=90), due_at__lte=now + timedelta(seconds=5)).exists()
+        # our own send echoed back before the sender saved its id: something of ours is due now or was just sent (due_at may be long past after a rest/cap)
+        busy = Outbound.objects.filter(contact=c).filter(Q(status="pending", due_at__lte=now + timedelta(seconds=5)) | Q(status="sent", sent_at__gte=now - timedelta(seconds=90))).exists()
         via = ("manual" if o.manual else "bot") if o else ("bot" if busy else "phone")
     try:
         with transaction.atomic():

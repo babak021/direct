@@ -25,7 +25,7 @@ def _cooldown(seconds):
     return s
 
 
-def call(method, path, base=V2, idem=None, key=None, **kw):
+def call(method, path, base=V2, idem=None, key=None, cosmetic=False, **kw):
     from django.conf import settings
     from django.core.cache import cache
     import time
@@ -39,8 +39,10 @@ def call(method, path, base=V2, idem=None, key=None, **kw):
     if method != "GET":
         h["Idempotency-Key"] = idem or str(uuid.uuid4())
     try:
-        r = requests.request(method, base + path, headers=h, timeout=30, **kw)
+        r = requests.request(method, base + path, headers=h, timeout=5 if cosmetic else 30, **kw)
     except requests.RequestException:
+        raise Retry(60)
+    if r.status_code == 429 and cosmetic:   # a typing dot must never pause the real sends
         raise Retry(60)
     if r.status_code == 429:
         try:
@@ -104,11 +106,11 @@ def public_reply(comment_id, text, idem):
 
 
 def mark_read(conv):
-    return call("POST", f"/conversations/{conv}/reads")
+    return call("POST", f"/conversations/{conv}/reads", cosmetic=True)
 
 
 def typing(conv):
-    return call("POST", f"/conversations/{conv}/typing-indicators")
+    return call("POST", f"/conversations/{conv}/typing-indicators", cosmetic=True)
 
 
 def is_follower(account_id, user_id):

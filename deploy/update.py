@@ -113,9 +113,10 @@ def sh(cmd, check=True, timeout=1800, log_out=True, **kw):
 
 def git(args, auth=True, **kw):
     pre = ["-c", "core.hooksPath=/dev/null", "-c", "protocol.version=2"]
-    if auth and TOKEN:
-        pre += ["-c", "http.extraHeader=Authorization: Basic " + base64.b64encode(f"x-access-token:{TOKEN}".encode()).decode()]
     env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": WORK, "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1"}
+    if auth and TOKEN:   # through the environment, never argv: /proc/<pid>/cmdline is readable by every local user
+        env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="http.extraHeader",
+                   GIT_CONFIG_VALUE_0="Authorization: Basic " + base64.b64encode(f"x-access-token:{TOKEN}".encode()).decode())
     env["GIT_ALLOW_PROTOCOL"] = "file:https" if LOCAL else "https"
     return sh(["git", *pre, *args], env=env, timeout=300, **kw)
 
@@ -212,13 +213,15 @@ def sync():
 
 def compose_policy(conf):
     """-> list of problems in a `docker compose config --format json` result. A release may not widen the containers' power."""
-    bad = []
+    bad = [f"top-level {k}" for k in ("secrets", "configs") if conf.get(k)]   # file: entries read host files
+    bad += [f"volume {n}: driver_opts" for n, v in (conf.get("volumes") or {}).items() if isinstance(v, dict) and v.get("driver_opts")]
+    allowed_binds = {os.path.join(ROOT, "Caddyfile"), os.path.join(ROOT, ".update", "ipc")}
     for name, svc in (conf.get("services") or {}).items():
         if svc.get("privileged"):
             bad.append(f"{name}: privileged")
-        for k in ("network_mode", "pid", "ipc", "userns_mode", "uts"):
-            if str(svc.get(k) or "").startswith("host"):
-                bad.append(f"{name}: {k}=host")
+        for k in ("network_mode", "pid", "ipc", "userns_mode", "uts", "cgroup"):
+            if str(svc.get(k) or "").startswith(("host", "container:")):
+                bad.append(f"{name}: {k}={svc.get(k)}")
         if set(svc.get("cap_add") or []) - {"NET_BIND_SERVICE"}:
             bad.append(f"{name}: cap_add")
         if svc.get("devices"):
@@ -228,7 +231,7 @@ def compose_policy(conf):
                 bad.append(f"{name}: {opt}")
         for v in svc.get("volumes") or []:
             src = os.path.realpath(v.get("source") or "") if v.get("type") == "bind" else ""
-            if src and not (src == ROOT or src.startswith(ROOT + os.sep)):
+            if src and src not in allowed_binds:   # only the two known files; never ./deploy, ./.env or the updater state
                 bad.append(f"{name}: mounts {src}")
     return bad
 
@@ -340,12 +343,15 @@ HEALTH_PY = ("import urllib.request as u, urllib.error as e\n"
 def healthy(wait=150):
     end = time.time() + wait
     while time.time() < end:
-        r = subprocess.run(["docker", "compose", "exec", "-T", "web", "python", "-c", HEALTH_PY], cwd=ROOT, capture_output=True, text=True)
-        if r.stdout.strip().isdigit() and 200 <= int(r.stdout.strip()) < 500:   # 403 before setup is still a working Django
-            time.sleep(15)                                   # catch a crash loop right after start
-            run = subprocess.run(["docker", "compose", "ps", "--status", "running", "--services"], cwd=ROOT, capture_output=True, text=True).stdout.split()
-            bad = subprocess.run(["docker", "compose", "ps", "--filter", "health=unhealthy", "--services"], cwd=ROOT, capture_output=True, text=True).stdout.split()
-            return all(s in run for s in ("web", "worker")) and not bad
+        try:   # every docker call bounded: a stuck daemon must end in a rollback, not a hang
+            r = subprocess.run(["docker", "compose", "exec", "-T", "web", "python", "-c", HEALTH_PY], cwd=ROOT, capture_output=True, text=True, timeout=30)
+            if r.stdout.strip().isdigit() and 200 <= int(r.stdout.strip()) < 500:   # 403 before setup is still a working Django
+                time.sleep(15)                                   # catch a crash loop right after start
+                run = subprocess.run(["docker", "compose", "ps", "--status", "running", "--services"], cwd=ROOT, capture_output=True, text=True, timeout=30).stdout.split()
+                bad = subprocess.run(["docker", "compose", "ps", "--filter", "health=unhealthy", "--services"], cwd=ROOT, capture_output=True, text=True, timeout=30).stdout.split()
+                return all(s in run for s in ("web", "worker")) and not bad
+        except subprocess.TimeoutExpired:
+            pass
         time.sleep(5)
     return False
 
@@ -519,6 +525,8 @@ def run():
                 r = None
             try:
                 os.unlink(p)
+            except IsADirectoryError:   # a directory named x.json would re-trigger the path unit forever
+                shutil.rmtree(p, ignore_errors=True)
             except OSError:
                 pass
             if r:
@@ -528,7 +536,13 @@ def run():
     return 0
 
 
+def _terminated(*_a):
+    raise RuntimeError("terminated by a stop request")   # turns SIGTERM into an exception: the except-block rolls back
+
+
 def main(argv):
+    import signal
+    signal.signal(signal.SIGTERM, _terminated)
     if argv[:1] == ["cli"]:
         return cli(argv[1:])
     if argv[:1] == ["digest"] and len(argv) == 2:          # used by the release tool

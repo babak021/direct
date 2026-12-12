@@ -5,12 +5,23 @@
 
 {$SITE_ADDRESS} {
 	encode zstd gzip
-	# 110MB everywhere, except campaign pages (voice files) and scheduling (reels/carousels up to 300 MB each, Instagram's own limits are checked in the app)
-	@small not path /rules/* /posts/new/*
+	# body limits: 25MB by default (campaign voice <= 20MB, imports <= 25MB); the big one only for scheduling AND only with a
+	# session cookie, so nobody without a login can make the server spool gigabytes to disk
+	@small not path /posts/new/* /posts/*/edit/
 	request_body @small {
-		max_size 110MB
+		max_size 30MB
 	}
-	@bigupload path /rules/* /posts/new/*
+	@bignosession {
+		path /posts/new/* /posts/*/edit/
+		not header_regexp Cookie (^|;\s*)sessionid=
+	}
+	request_body @bignosession {
+		max_size 1MB
+	}
+	@bigupload {
+		path /posts/new/* /posts/*/edit/
+		header_regexp Cookie (^|;\s*)sessionid=
+	}
 	request_body @bigupload {
 		max_size 2GB
 	}

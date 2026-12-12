@@ -5,7 +5,6 @@ import re
 import requests
 from django.core.cache import cache
 from django.utils import timezone
-from core.models import Setting
 
 DAILY = {"edit": 30, "image": 20}
 ASPECTS = {"orig", "9:16", "4:5", "1:1"}

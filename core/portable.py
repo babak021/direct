@@ -89,7 +89,7 @@ def clean_item(raw, accs):
         raise ValueError("ساختار کمپین نامعتبر است")
     name = _s(raw.get("name"), 80, "نام", blank=False)
     trigger = raw.get("trigger")
-    if trigger not in dict(Rule.TRIGGERS):
+    if not isinstance(trigger, str) or trigger not in dict(Rule.TRIGGERS):
         raise ValueError("نوع کمپین ناشناخته است")
     spec = raw.get("account") if isinstance(raw.get("account"), dict) else {}
     kind, uname = spec.get("kind"), spec.get("username") if isinstance(spec.get("username"), str) else ""

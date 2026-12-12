@@ -141,11 +141,13 @@ PY
 ensure_docker() {
   if ! command -v docker >/dev/null; then
     step docker_inst
-    if ! { curl -fsSL --max-time 90 https://get.docker.com -o /tmp/get-docker.sh && sh /tmp/get-docker.sh; }; then
+    gd=$(mktemp)   # never a predictable name in /tmp for a script root runs
+    if ! { curl -fsSL --max-time 90 https://get.docker.com -o "$gd" && sh "$gd"; }; then
       command -v apt-get >/dev/null || die docker_fail
       DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=180 install -y -qq docker.io docker-compose-v2 \
         || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io docker-compose-plugin || die docker_fail
     fi
+    rm -f "$gd"
   fi
   systemctl enable --now docker >/dev/null 2>&1 || service docker start >/dev/null 2>&1 || true
   if ! docker compose version >/dev/null 2>&1 && command -v apt-get >/dev/null; then
@@ -305,6 +307,11 @@ dns_check() {
   elif [ -n "$want" ] && [ "$have" != "$want" ]; then warn dns_warn "$DOMAIN" "$have" "$want"; fi
 }
 
+secret_line() {   # to the screen only: stdout is tee'd into the install log, which must not keep a password or setup link
+  if { : >/dev/tty; } 2>/dev/null; then printf '%s\n' "$1" >/dev/tty; echo "  [hidden in log: shown on screen once]" >>"$LOG"
+  else printf '%s\n' "$1"; fi
+}
+
 summary() {
   local url; url=$(envv PUBLIC_URL)
   printf '\n%s━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━%s\n' "$C_G" "$C_0"
@@ -312,8 +319,8 @@ summary() {
   printf '  %-30s %s\n' "$(t d_open):" "$url/"
   if [ -n "$ADMIN_USER" ]; then
     printf '  %-30s %s\n' "$(t d_admin):" "$ADMIN_USER"
-    [ "$GENERATED_PASS" = 1 ] && printf '  %-30s %s   (shown once)\n' "Password:" "$ADMIN_PASS"
-  else printf '  %-30s %s\n' "$(t d_setup):" "$url/setup/?t=$(envv SETUP_TOKEN)"; fi
+    [ "$GENERATED_PASS" = 1 ] && secret_line "$(printf '  %-30s %s   (shown once)' "Password:" "$ADMIN_PASS")"
+  else secret_line "$(printf '  %-30s %s' "$(t d_setup):" "$url/setup/?t=$(envv SETUP_TOKEN)")"; fi
   printf '\n  %s\n  %s\n' "$(t d_secrets "$ROOT")" "$(t d_next)"
   printf '\n  %s%s%s\n' "$C_B" "$(t d_cmds)" "$C_0"
   local k; for k in c_status c_logs c_update c_backup c_restore c_uninstall; do printf '    direct-panel %s\n' "$(t "$k")"; done

@@ -67,4 +67,18 @@ test('outbox is bounded', async () => {
   const ob = makeOutbox(async () => false, 3)
   for (let i = 0; i < 10; i++) await ob.push(i)
   assert.equal(ob.size(), 3)
+  const big = makeOutbox(async () => false, 1000, 100)   // byte cap
+  for (let i = 0; i < 10; i++) await big.push('x'.repeat(40))
+  assert.ok(big.size() <= 2)
+})
+test('overflow during a send never drops an unsent item', async () => {
+  const got = []; let release
+  const ob = makeOutbox(async b => { if (b === 'a') await new Promise(r => { release = r }); got.push(b); return true }, 2)
+  const p = ob.push('a'); await ob.push('b'); await ob.push('c')   // trims 'a' while it is being sent
+  release(); await p; await ob.run()
+  assert.deepEqual(got, ['a', 'b', 'c'])
+})
+test('secret compare is constant-time and exact', async () => {
+  const { same } = await import('./index.js')
+  assert.ok(same('abc', 'abc')); assert.ok(!same('abc', 'abd')); assert.ok(!same(undefined, 'abc')); assert.ok(!same('ab', 'abc'))
 })

@@ -29,7 +29,8 @@ def run_once():
         if not job:
             return False
         try:
-            HANDLERS[job.kind](job.payload)
+            with transaction.atomic():   # savepoint: a failing handler is rolled back whole, the job row can still be saved
+                HANDLERS[job.kind](job.payload)
             job.status = "done"
         except Retry as r:
             job.run_at = timezone.now() + timedelta(seconds=min(r.seconds, 3600))

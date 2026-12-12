@@ -4,6 +4,7 @@ from django.core.cache import cache
 from django.http import HttpResponse
 
 MAX_FAILS, LOCK_S = 5, 15 * 60
+USER_MAX = 50   # per username from ANY address: high, so a stranger cannot lock the owner out by guessing their name
 
 
 def _ip(request):
@@ -17,10 +18,11 @@ class ThrottledLogin(auth.LoginView):
     def _keys(self):
         ip = _ip(self.request)
         user = (self.request.POST.get("username") or "").lower()[:64]
-        return f"lf:ip:{ip}", f"lf:u:{user}"
+        return f"lf:ip:{ip}", f"lf:iu:{ip}:{user}", f"lf:u:{user}"
 
     def post(self, request, *a, **kw):
-        if any((cache.get(k) or 0) >= MAX_FAILS for k in self._keys()):
+        k_ip, k_iu, k_u = self._keys()
+        if (cache.get(k_ip) or 0) >= MAX_FAILS * 4 or (cache.get(k_iu) or 0) >= MAX_FAILS or (cache.get(k_u) or 0) >= USER_MAX:
             from core.models import SecurityEvent
             SecurityEvent.log("lockout", request, user=(request.POST.get("username") or "")[:64])
             return HttpResponse("تعداد تلاش‌های ناموفق زیاد است. ۱۵ دقیقه دیگر دوباره امتحان کنید.", status=429)
@@ -41,6 +43,15 @@ class ThrottledLogin(auth.LoginView):
         return r
 
 
+def back(request, default):
+    """Redirect target from a form's `next`: only same-site paths, never another host (open redirect)."""
+    from django.shortcuts import redirect
+    from django.utils.http import url_has_allowed_host_and_scheme
+    nxt = request.POST.get("next") or ""
+    ok = nxt.startswith("/") and url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()}, require_https=request.is_secure())
+    return redirect(nxt if ok else default)
+
+
 def to_int(v, default=None, hi=2_000_000_000):
     """Safe int for ids taken from the URL: ASCII/Persian digits only, bounded so it cannot overflow a database integer."""
     v = str(v or "").translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
@@ -53,6 +64,11 @@ class NullByteGuard:
         self.get_response = get_response
 
     def __call__(self, request):
-        if any("\x00" in v for src in (request.GET, request.POST) for vals in src.lists() for v in (vals[0], *vals[1])):
+        # POST is parsed here only for url-encoded forms: touching request.POST on multipart would read a whole upload before login
+        # multipart only for a signed-in user (this middleware runs after auth); hooks are JSON and the login form is url-encoded
+        form = request.method == "POST" and (request.content_type == "application/x-www-form-urlencoded"
+                                             or (request.content_type == "multipart/form-data" and request.user.is_authenticated))
+        srcs = [request.GET] + ([request.POST] if form else [])
+        if any("\x00" in v for src in srcs for vals in src.lists() for v in (vals[0], *vals[1])):
             return HttpResponse("Bad request", status=400, content_type="text/plain")
         return self.get_response(request)

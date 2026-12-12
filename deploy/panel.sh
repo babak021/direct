@@ -80,20 +80,23 @@ cmd_update() {
 make_backup() { # make_backup <outfile>
   local out=$1 stage proj img rc=0; stage=$(mktemp -d); chmod 700 "$stage"; proj=$(project)
   img=$(dc images db -q 2>/dev/null | head -n1); img=${img:-postgres:16-alpine}
+  local prev; prev=$(trap -p EXIT)   # restore calls this too: keep its own EXIT trap afterwards
+  bkstage=$stage; trap 'rm -rf "${bkstage:-}" "${rsdir:-}" "${rsdec:-}"' EXIT   # plaintext dump + .env copy never outlive a Ctrl-C
   _make_backup "$out" "$stage" "$proj" "$img" || rc=$?
-  rm -rf "$stage"; return $rc
+  rm -rf "$stage"; bkstage=""; if [ -n "$prev" ]; then eval "$prev"; else trap - EXIT; fi; return $rc
 }
 _make_backup() {
   local out=$1 stage=$2 proj=$3 img=$4
   dc up -d db >/dev/null 2>&1 || true
-  dc exec -T db pg_dump -U direct -d direct | gzip >"$stage/db.sql.gz"
-  [ "$(stat -c %s "$stage/db.sql.gz")" -gt 200 ] || { echo "empty database dump" >&2; return 1; }
+  # every step checked explicitly: `set -e` is off inside a function called with `||`, and a half backup must never pass
+  dc exec -T db pg_dump -U direct -d direct | gzip >"$stage/db.sql.gz" || { echo "database dump failed" >&2; return 1; }
+  case "$(gunzip -c "$stage/db.sql.gz" | tail -n 5)" in *'PostgreSQL database dump complete'*) ;; *) echo "database dump is incomplete" >&2; return 1;; esac
   local v
   for v in media wa_auth; do
     docker volume inspect "${proj}_$v" >/dev/null 2>&1 || continue
-    docker run --rm -v "${proj}_$v:/v:ro" -v "$stage:/o" "$img" tar czf "/o/$v.tgz" -C /v .
+    docker run --rm -v "${proj}_$v:/v:ro" -v "$stage:/o" "$img" tar czf "/o/$v.tgz" -C /v . || { echo "copy of $v failed" >&2; return 1; }
   done
-  cp .env "$stage/env"
+  cp .env "$stage/env" || return 1
   { echo "created=$(date -u +%FT%TZ)"; echo "project=$proj"; echo "public_url=$(envv PUBLIC_URL)"; echo "commit=$(git rev-parse HEAD 2>/dev/null || true)"; } >"$stage/meta"
   mkdir -p "$(dirname "$out")"
   local pub; pub=$(envv BACKUP_PUBKEY)
@@ -151,10 +154,10 @@ cmd_restore() {
   local fk; fk=$(grep -m1 '^FERNET_KEY=' "$rsdir/env" | cut -d= -f2-)
   if [ -n "$fk" ] && [ "$fk" != "$(envv FERNET_KEY)" ]; then
     cp -p .env ".env.pre-restore"
-    python3 - "$fk" <<'PY'
-import re, sys
+    FK="$fk" python3 - <<'PY'
+import os, re
 s = open(".env").read()
-s = re.sub(r"(?m)^FERNET_KEY=.*$", lambda m: "FERNET_KEY=" + sys.argv[1], s)
+s = re.sub(r"(?m)^FERNET_KEY=.*$", lambda m: "FERNET_KEY=" + os.environ["FK"], s)
 open(".env", "w").write(s)
 PY
   fi

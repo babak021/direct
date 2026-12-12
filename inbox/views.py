@@ -86,9 +86,12 @@ MEDIA_FA = {"image": "عکس", "video": "ویدیو", "voice": "پیام صوت�
 VIA_FA = {"bot": "ربات", "manual": "دستی", "phone": "از گوشی"}
 
 
+THREAD_MAX = 300
+
+
 def _wa_thread(c):
     items = []
-    for m in c.wamsgs.all():
+    for m in list(c.wamsgs.order_by("-at")[:THREAD_MAX])[::-1]:   # polled every 5 s: never the whole history
         text = "این پیام حذف شد" if m.deleted else (m.text or (f"«{MEDIA_FA[m.kind]}»" if m.kind in MEDIA_FA else ""))
         items.append({"d": "out" if m.mine else "in", "t": m.at, "text": text, "label": VIA_FA.get(m.via, "") if m.mine else "", "cid": "", "st": "sent" if m.mine else "",
                       "tick": m.status if m.mine else 0, "edited": m.edited and not m.deleted, "gone": m.deleted})
@@ -130,8 +133,8 @@ def _thread(c, g):
     if c.account.kind == "wa":
         return _wa_thread(c)
     items = [{"d": "in", "t": i.created, "text": i.text, "label": KIND_FA.get(i.kind, i.kind), "cid": i.comment_id if i.kind in ("comment", "live") else "", "st": ""}
-             for i in c.inbound.filter(kind__in=GROUPS[g][1])]
-    for o in c.outbound.exclude(status="cancelled").select_related("run__rule"):
+             for i in c.inbound.filter(kind__in=GROUPS[g][1]).order_by("-created")[:THREAD_MAX]]
+    for o in c.outbound.exclude(status="cancelled").select_related("run__rule").order_by("-due_at")[:THREAD_MAX]:
         if c.account.kind == "ig" and _out_group(o) != g:
             continue
         items.append({"d": "out", "t": o.sent_at or o.due_at, "text": o.text or ("پیام صوتی" if o.action == "voice" else ""), "cid": "",

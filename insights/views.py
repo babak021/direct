@@ -1,9 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from core.security import back, to_int
 from django.core.cache import cache
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 from channels_ import zernio
@@ -176,7 +177,7 @@ def analytics_refresh(request):
             messages.error(request, "به‌روزرسانی کامل نشد؛ کمی بعد دوباره امتحان کنید")
         else:
             messages.success(request, f"آنالیز به‌روز شد ({res.get('posts', 0)} مورد)")
-    return redirect(request.POST.get("next") or "analytics")
+    return back(request, "analytics")
 
 
 @login_required
@@ -185,7 +186,8 @@ def ai_start(request):
     acc, _ = _acc(request)
     if not acc:
         return JsonResponse({"error": "اکانتی وصل نیست"}, status=400)
-    post = PostStat.objects.filter(pk=request.POST.get("post") or 0, account=acc).first() if request.POST.get("post") else None
+    pid = to_int(request.POST.get("post"))
+    post = PostStat.objects.filter(pk=pid, account=acc).first() if pid else None
     try:
         days = int(request.POST.get("days", 30))
     except ValueError:

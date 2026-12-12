@@ -30,7 +30,7 @@ Description=Direct panel updater ($ROOT)
 Type=oneshot
 Environment=DIRECT_ROOT=$ROOT
 ExecStart=/usr/bin/python3 $ROOT/deploy/update.py
-TimeoutStartSec=3600
+TimeoutStartSec=infinity   # update.py bounds every step itself; a systemd kill mid-deploy would skip the rollback
 Nice=10
 EOF
 cat > "/etc/systemd/system/$UNIT.path" <<EOF

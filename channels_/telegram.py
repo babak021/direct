@@ -9,7 +9,11 @@ API = "https://api.telegram.org/bot{}/{}"
 def api(token, method, **data):
     try:
         r = requests.post(API.format(token, method), json=data, timeout=20).json()
-    except requests.RequestException:
+    except requests.ReadTimeout:
+        if method.startswith("send"):   # may have been delivered: never resend (duplicate)
+            raise RuntimeError("تلگرام پاسخ نداد؛ شاید رسیده باشد، دوباره فرستاده نشد")
+        raise Retry(30)
+    except (requests.RequestException, ValueError):
         raise Retry(30)
     if not r.get("ok"):
         if r.get("error_code") == 429:
@@ -26,9 +30,10 @@ def connect(account, token):
     account.save()
     hook_secret = secrets.token_hex(24)
     from core.models import Setting
-    Setting.put(f"tg_hook_{account.id}", hook_secret, secret=True)
+    # register first, store after: if Telegram refuses, the old secret (still the one Telegram sends) keeps working
     api(token, "setWebhook", url=f"{settings.PUBLIC_URL}/hooks/tg/{account.id}/",
         secret_token=hook_secret, allowed_updates=["message", "callback_query"])
+    Setting.put(f"tg_hook_{account.id}", hook_secret, secret=True)
 
 
 def typing(account, chat_id):
@@ -48,7 +53,9 @@ def send_voice(account, chat_id, path):
     try:
         with open(path, "rb") as f:
             r = requests.post(API.format(account.token(), "sendVoice"), data={"chat_id": chat_id}, files={"voice": f}, timeout=60).json()
-    except requests.RequestException:
+    except requests.ReadTimeout:
+        raise RuntimeError("تلگرام پاسخ نداد؛ شاید رسیده باشد، دوباره فرستاده نشد")
+    except (requests.RequestException, ValueError):
         raise Retry(30)
     if not r.get("ok"):
         raise ValueError(r.get("description", "خطای تلگرام"))

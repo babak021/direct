@@ -48,7 +48,8 @@ def zernio_hook(req):
 @csrf_exempt
 @require_POST
 def wa_hook(req):
-    if not hmac.compare_digest(os.environ.get("WA_SECRET", "x"), req.headers.get("X-WA-Secret", "")):
+    secret = os.environ.get("WA_SECRET", "")
+    if not secret or not hmac.compare_digest(secret, req.headers.get("X-WA-Secret", "")):
         return HttpResponseForbidden()
     ev = _json(req)
     if ev is None:

@@ -266,5 +266,8 @@ class ComposePolicy(SimpleTestCase):
         self.assertEqual(m.compose_policy(ok), [])
         for svc in ({"privileged": True}, {"network_mode": "host"}, {"pid": "host"}, {"cap_add": ["SYS_ADMIN"]}, {"devices": ["/dev/sda"]},
                     {"security_opt": ["seccomp:unconfined"]}, {"volumes": [{"type": "bind", "source": "/"}]}, {"volumes": [{"type": "bind", "source": "/var/run/docker.sock"}]},
-                    {"volumes": [{"type": "bind", "source": m.ROOT + "/../etc"}]}):
+                    {"volumes": [{"type": "bind", "source": m.ROOT + "/../etc"}]}, {"cgroup": "host"}, {"network_mode": "container:db"},
+                    {"volumes": [{"type": "bind", "source": os.path.join(m.ROOT, "deploy")}]}, {"volumes": [{"type": "bind", "source": os.path.join(m.ROOT, ".env")}]}):
             self.assertTrue(m.compose_policy({"services": {"x": svc}}), svc)
+        self.assertTrue(m.compose_policy({"services": {}, "secrets": {"k": {"file": "/root/.ssh/id_ed25519"}}}))
+        self.assertTrue(m.compose_policy({"services": {}, "volumes": {"v": {"driver_opts": {"type": "none", "o": "bind", "device": "/"}}}}))

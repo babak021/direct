@@ -13,6 +13,10 @@ def _h():
 def _req(method, path, **kw):
     try:
         r = requests.request(method, BASE + path, headers=_h(), timeout=20, **kw)
+    except requests.ReadTimeout:
+        if path.startswith("/send"):   # it may already be on the phone: a resend would be a duplicate message
+            raise RuntimeError("ارسال پاسخ نداد؛ شاید رسیده باشد، دوباره فرستاده نشد")
+        raise Retry(30)
     except requests.RequestException:
         raise Retry(30)
     if r.status_code >= 500:

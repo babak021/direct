@@ -38,8 +38,9 @@ def sources():
     return [u for u in out if safe_url(u)][:8]
 
 
-def safe_url(u):
-    """https only, no raw IPs/localhost: the admin lists sources but the server must never be pointed at its own network."""
+def safe_url(u, resolve=False):
+    """https only, public names only: the admin lists sources but the server must never be pointed at its own network.
+    resolve=True (at fetch time) also resolves the name: 127.1, nip.io, host.docker.internal etc. are refused."""
     p = urlparse(u)
     if p.scheme != "https" or not p.hostname or p.hostname in ("localhost",) or "." not in p.hostname:
         return False
@@ -47,7 +48,15 @@ def safe_url(u):
         ipaddress.ip_address(p.hostname)
         return False
     except ValueError:
+        pass
+    if not resolve:
         return True
+    import socket
+    try:
+        ips = {ipaddress.ip_address(a[4][0].split("%")[0]) for a in socket.getaddrinfo(p.hostname, 443, proto=socket.IPPROTO_TCP)}
+    except (OSError, ValueError):
+        return False
+    return bool(ips) and all(ip.is_global for ip in ips)
 
 
 def show():
@@ -69,12 +78,29 @@ def _plain(html, cap=9000):
     return re.sub(r"\s+", " ", re.sub(r"(?s)<[^>]+>", " ", html)).strip()[:cap]
 
 
+FETCH_MAX = 2 * 1024 * 1024
+
+
 def _fetch(u):
-    r = requests.get(u, timeout=20, headers={"User-Agent": "Mozilla/5.0 (compatible; DirectPanelBot)"}, allow_redirects=True)
-    r.raise_for_status()
-    if not safe_url(r.url):
-        raise ValueError("redirect to unsafe url")
-    return _plain(r.text)
+    """Every hop is checked (resolved to public addresses only), at most 3 redirects, at most 2 MB read."""
+    for _ in range(4):
+        if not safe_url(u, resolve=True):
+            raise ValueError("unsafe url")
+        r = requests.get(u, timeout=20, headers={"User-Agent": "Mozilla/5.0 (compatible; DirectPanelBot)"}, allow_redirects=False, stream=True)
+        if r.is_redirect:
+            from urllib.parse import urljoin
+            u = urljoin(u, r.headers.get("Location", ""))
+            r.close()
+            continue
+        r.raise_for_status()
+        body = b""
+        for ch in r.iter_content(65536):
+            body += ch
+            if len(body) > FETCH_MAX:
+                break
+        r.close()
+        return _plain(body[:FETCH_MAX].decode(r.encoding or "utf-8", "replace"))
+    raise ValueError("too many redirects")
 
 
 PROMPT = """تو ویراستار اخبار الگوریتم اینستاگرام هستی. از متن صفحات منبع فقط «تغییرات و سیگنال‌های رتبه‌بندی/الگوریتم/توزیع محتوا» را که واقعاً در متن آمده استخراج کن.

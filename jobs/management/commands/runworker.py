@@ -1,3 +1,4 @@
+import logging
 import time
 from datetime import timedelta
 from django.core.management.base import BaseCommand
@@ -15,25 +16,29 @@ class Command(BaseCommand):
     help = "Run the job worker + periodic pacer/sync"
 
     def handle(self, *a, **kw):
-        next_pace = next_sync = next_clean = next_ins = next_news = timezone.now()
         while True:
-            now = timezone.now()
-            if now >= next_pace:
-                if not Job.objects.filter(kind="pace", status="queued").exists():
-                    enqueue("pace", {})
-                next_pace = now + timedelta(seconds=5)
-            if now >= next_sync:
-                enqueue("sync", {})
-                next_sync = now + timedelta(hours=1)
-            if now >= next_ins:
-                enqueue("insights", {})
-                next_ins = now + timedelta(hours=3)
-            if now >= next_news:
-                enqueue("algo_news", {})
-                next_news = now + timedelta(hours=24)
-            if now >= next_clean:
-                Job.objects.filter(status="done", run_at__lt=now - timedelta(days=2)).delete()
-                Job.objects.filter(kind="pace", status="done", run_at__lt=now - timedelta(minutes=30)).delete()  # one per 5 s: keep the table small
-                next_clean = now + timedelta(minutes=30)
-            if not run_once():
+            try:
+                busy = self.tick()
+            except Exception:  # noqa: BLE001  never let one bad job or a DB restart kill the loop
+                logging.getLogger(__name__).exception("worker tick failed")
+                from django.db import connection
+                connection.close()
+                busy = False
+            if not busy:
                 time.sleep(1)
+
+    _next = {}
+
+    def tick(self):
+        now = timezone.now()
+        for kind, every in (("pace", timedelta(seconds=5)), ("sync", timedelta(hours=1)), ("insights", timedelta(hours=3)), ("algo_news", timedelta(hours=24))):
+            if now >= self._next.get(kind, now):
+                # one queued copy at a time, whatever the number of worker processes or restarts
+                if not Job.objects.filter(kind=kind, status="queued").exists():
+                    enqueue(kind, {})
+                self._next[kind] = now + every
+        if now >= self._next.get("clean", now):
+            Job.objects.filter(status="done", run_at__lt=now - timedelta(days=2)).delete()
+            Job.objects.filter(kind="pace", status="done", run_at__lt=now - timedelta(minutes=30)).delete()  # one per 5 s: keep the table small
+            self._next["clean"] = now + timedelta(minutes=30)
+        return run_once()

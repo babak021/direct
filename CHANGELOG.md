@@ -3,6 +3,42 @@
 All notable changes to Direct Panel. Versions follow [Semantic Versioning](https://semver.org): `MAJOR.MINOR.PATCH`.
 Only signed tags `vX.Y.Z` are releases; installs and the in-panel updater never install anything else.
 
+## [5.6.0] - 2026-12-12
+Full audit (3 independent code reviews, 41 findings) plus load, chaos and security simulation on a throwaway install.
+### Security
+- Open redirect closed: a form's `next` only goes to same-site paths.
+- News fetcher (SSRF): every source and redirect hop is resolved and must be a public address; at most 3 redirects and 2 MB read.
+- Login lockout per IP + username; a stranger can no longer lock the owner out by guessing the username (per-username limit raised to 50).
+- Uploads: 30 MB body limit by default; the 2 GB limit applies only to scheduling AND only with a session cookie. Multipart bodies are not parsed before login.
+- WhatsApp hook refuses when its secret is unset; the sidecar compares its secret in constant time.
+- GitHub token never on a command line (updater and bootstrap use git's environment config); the admin password and setup link are no longer written to the install log; the Fernet key is no longer passed as an argument on restore.
+- Release policy also refuses top-level secrets/configs, bind-backed volumes, `cgroup: host`, `container:` namespaces and any bind except the Caddyfile and the update request folder.
+- Database container: all capabilities dropped except the five its entrypoint needs; log rotation.
+- Provider (Zernio) error text is no longer shown to users verbatim.
+### Fixed
+- Worker could get stuck in a crash loop on one bad message (e.g. a 129-character Telegram name), stopping all replies on every channel. Each job now runs in its own savepoint and the loop survives any error.
+- A message that arrived while the bot was thinking about the same person was never answered (two workers).
+- The WhatsApp mirror could take the bot's own late sends for the owner typing on the phone and cancel the rest of a reply.
+- A send that timed out on WhatsApp/Telegram was sent again (duplicate message); it is now marked failed instead.
+- Saving a contact on a new message could undo a handoff, opt-out or flow step written at the same moment.
+- Pausing the bot also blocked the operator's own manual replies.
+- Periodic jobs (sync, insights, news) ran once per worker process and again after every restart.
+- Typing indicators could delay real sends and trigger the shared rate-limit cooldown.
+- STOP words answered again for opted-out contacts and interrupted human conversations.
+- Instagram events without an id: after the first one, every later one was dropped.
+- Telegram reconnect stored the new webhook secret before Telegram accepted it.
+- The analytics «آنالیز و تحلیل» button always failed (CSRF token read from an HttpOnly cookie).
+- Typing speed 0 (or other out-of-range behaviour values) stopped every reply; values are now bounded.
+- Several hostile inputs gave a 500 (pause minutes, ids with superscript digits, studio JSON shapes, setup token with non-ASCII, campaign import trigger type, WhatsApp status shape).
+- Backups: every step is checked and an incomplete database dump is refused, so `uninstall --purge` can no longer delete data after a truncated backup; temporary plaintext copies are removed on Ctrl-C.
+- Updater: no systemd timeout mid-deploy, SIGTERM rolls back, health checks bounded; a directory named `*.json` in the request folder no longer loops the updater.
+- The one-line installer verifies a clean export, so re-running it over an existing install works.
+- WhatsApp sidecar outbox bounded by bytes (64 MB) as well as count; an overflow during a send no longer drops an unsent batch; oversized request bodies no longer hang.
+### Performance
+- Database connections are reused (`CONN_MAX_AGE`): under 50 parallel senders, webhook throughput went from 73 to 315 requests/s and median latency from 660 ms to 140 ms; database CPU halved.
+- Chat panes load the newest 300 messages instead of the whole history every 5 seconds; CRM paging links keep their filters.
+- AI replies in WhatsApp/Telegram AI mode are capped at 30 per person per day (then a human takes over) and expire after 6 hours.
+
 ## [5.5.1] - 2026-12-12
 ### Fixed
 - Flaky test: the backup-crypto round trip asserted that a 1-byte plaintext never occurs in random ciphertext (fails about 1 run in 20); the check now applies to plaintexts of 16+ bytes. No product change.
@@ -63,6 +99,7 @@ Only signed tags `vX.Y.Z` are releases; installs and the in-panel updater never 
 ## [5.0.0.2] and earlier
 WhatsApp/Telegram template builder with phone preview, server AI for replies/analytics/studio, Instagram-only inbox, one-click versioned updates, Studio video editor, analytics, CRM, campaign builder, WhatsApp mirror. (Pre-signed-release history; four-part numbers were used then.)
 
+[5.6.0]: https://github.com/babak021/testagram/releases/tag/v5.6.0
 [5.5.1]: https://github.com/babak021/testagram/releases/tag/v5.5.1
 [5.5.0]: https://github.com/babak021/testagram/releases/tag/v5.5.0
 [5.4.0]: https://github.com/babak021/testagram/releases/tag/v5.4.0

@@ -1,6 +1,7 @@
 // WhatsApp Web sidecar (unofficial, via Baileys). Internal network only; every request needs X-WA-Secret.
 import http from 'node:http'
 import fs from 'node:fs'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestBaileysVersion, normalizeMessageContent, proto } from 'baileys'
 import QRCode from 'qrcode'
 import pino from 'pino'
@@ -29,15 +30,24 @@ function later (code) {
 }
 
 // delivery to the panel: ordered queue, retried until the panel answers (deploys/restarts of `web` must not lose messages)
-export function makeOutbox (sendFn, max = 5000) {
+export function makeOutbox (sendFn, max = 5000, maxBytes = 64e6) {
   const q = []
   let busy = false
+  let bytes = 0
+  const size = b => JSON.stringify(b).length
   const run = async () => {
     if (busy) return
     busy = true
-    try { while (q.length) { if (!(await sendFn(q[0]))) break; q.shift() } } finally { busy = false }
+    try {
+      while (q.length) {
+        const item = q[0]
+        if (!(await sendFn(item.b))) break
+        if (q[0] === item) { q.shift(); bytes -= item.n }   // an overflow trim during the send may already have removed it
+      }
+    } finally { busy = false }
   }
-  return { push (b) { q.push(b); if (q.length > max) q.splice(0, q.length - max); return run() }, run, size: () => q.length }
+  // bounded by count AND bytes (container memory is capped): when full, the oldest batch goes first
+  return { push (b) { const n = size(b); q.push({ b, n }); bytes += n; while (q.length > 1 && (q.length > max || bytes > maxBytes)) bytes -= q.shift().n; return run() }, run, size: () => q.length }
 }
 const deliver = async body => {
   try {
@@ -169,13 +179,16 @@ async function open () {
   })
 }
 
+const digest = v => createHash('sha256').update(String(v || '')).digest()
+export const same = (a, b) => timingSafeEqual(digest(a), digest(b))   // constant time, any length
+
 function body (req) {
-  return new Promise(resolve => { let d = ''; req.on('data', c => { d += c; if (d.length > 3e6) req.destroy() }); req.on('end', () => { try { resolve(JSON.parse(d || '{}')) } catch { resolve({}) } }) })
+  return new Promise(resolve => { let d = ''; req.on('data', c => { d += c; if (d.length > 3e6) { req.destroy(); resolve({}) } }); req.on('end', () => { try { const j = JSON.parse(d || '{}'); resolve(j && typeof j === 'object' ? j : {}) } catch { resolve({}) } }) })
 }
 
 export const server = http.createServer(async (req, res) => {
   const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)) }
-  if (!SECRET || req.headers['x-wa-secret'] !== SECRET) return send(403, { error: 'forbidden' })
+  if (!SECRET || !same(req.headers['x-wa-secret'], SECRET)) return send(403, { error: 'forbidden' })
   try {
     if (req.method === 'GET' && req.url === '/status') return send(200, { status: state.status, me: state.me })
     if (req.method === 'GET' && req.url === '/qr') return send(200, { dataUrl: state.qr })
@@ -186,7 +199,8 @@ export const server = http.createServer(async (req, res) => {
     if (req.url === '/typing') {
       await sock.presenceSubscribe(b.jid).catch(() => {})
       await sock.sendPresenceUpdate('composing', b.jid)
-      setTimeout(() => sock.sendPresenceUpdate('paused', b.jid).catch(() => {}), Math.min(b.ms || 3000, 25000))
+      const s = sock   // the socket may be replaced by /reconnect before the timer fires
+      setTimeout(() => s?.sendPresenceUpdate('paused', b.jid).catch(() => {}), Math.min(Number(b.ms) || 3000, 25000))
       return send(200, {})
     }
     if (req.url === '/send') { const r = await sock.sendMessage(b.jid, { text: String(b.text || '') }); return send(200, { id: r?.key?.id }) }

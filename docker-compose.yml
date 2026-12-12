@@ -17,6 +17,11 @@ services:
     image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]   # what the entrypoint needs to drop to the postgres user
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
     shm_size: 128m
     environment:
       POSTGRES_DB: direct

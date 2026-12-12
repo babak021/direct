@@ -23,7 +23,8 @@ from automation.models import Contact, Outbound, Rule
 from channels_ import telegram, whatsapp, zernio
 from channels_.models import LIMITS, Account
 from core.models import Behavior, SecurityEvent, Setting
-from core.security import to_int
+from core.redact import redact
+from core.security import back, to_int
 from publishing import service
 from publishing.models import ScheduledPost
 
@@ -95,9 +96,10 @@ def pause(request):
         b.paused, b.pause_until = False, None
     else:
         b.paused = True
-        b.pause_until = timezone.now() + timedelta(minutes=int(mins)) if mins and mins.isdigit() else None
+        m = to_int(mins, hi=60 * 24 * 365)
+        b.pause_until = timezone.now() + timedelta(minutes=m) if m else None
     b.save(update_fields=["paused", "pause_until"])
-    return redirect(request.POST.get("next") or "dashboard")
+    return back(request, "dashboard")
 
 
 # ---------- rules -----------------------------------------------------------
@@ -202,7 +204,7 @@ class RuleForm(forms.ModelForm):
 
     def clean_media_id(self):
         mid = (self.cleaned_data.get("media_id") or "").strip()
-        if mid and Rule.objects.filter(account_id=self.data.get("account") or None, media_id=mid).exclude(pk=self.instance.pk).exists():
+        if mid and Rule.objects.filter(account_id=to_int(self.data.get("account")), media_id=mid).exclude(pk=self.instance.pk).exists():
             raise ValidationError("این پست از قبل کمپین دارد. هر پست فقط یک کمپین می‌تواند داشته باشد")
         return mid
 
@@ -319,7 +321,7 @@ def rule_posts_data(request, account_id):
     try:
         rows = zernio.content(acc.external_id)
     except Exception as e:
-        return JsonResponse({"error": str(e)[:200], "rows": []})
+        return JsonResponse({"error": _perr(e), "rows": []})
     bound = {}
     for r in Rule.objects.filter(account=acc, trigger__in=["comment", "live"]).exclude(media_id=""):
         bound.setdefault(r.media_id, []).append({"id": r.pk, "name": r.name, "active": r.active, "hits": r.hits, "until": r.resume_at.isoformat() if r.resume_at else ""})
@@ -407,7 +409,7 @@ def content_list(request, account_id):
     try:
         rows = [x for x in zernio.content(acc.external_id) if x["kind"] in (("post", "reel") if want == "post" else (want,))]
     except Exception as e:
-        return JsonResponse({"error": str(e)[:200], "rows": []})
+        return JsonResponse({"error": _perr(e), "rows": []})
     return JsonResponse({"rows": [{**x, "published": x.get("status", "published" if x.get("published", True) else "scheduled") == "published"} for x in rows]})
 
 
@@ -423,7 +425,7 @@ def follow_test(request, account_id):
     try:
         r = zernio.call("GET", f"/accounts/{acc.external_id}/relationships/{c.external_id}")
     except Exception as e:
-        return JsonResponse({"ok": False, "msg": f"خطا: {e}"[:200]})
+        return JsonResponse({"ok": False, "msg": "خطا: " + _perr(e)})
     f = r.get("isFollower")
     msg = "فالو کرده است ✓" if f is True else "فالو نکرده است" if f is False else "اینستاگرام وضعیت را نشان نمی‌دهد (" + str(r.get("unavailableReason") or "نامشخص") + ")"
     return JsonResponse({"ok": f is not None, "follows": f, "msg": msg})
@@ -499,8 +501,15 @@ class BehaviorForm(forms.ModelForm):
                    "work_start": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
                    "work_end": forms.TimeInput(attrs={"type": "time"}, format="%H:%M")}
 
+    BOUNDS = {"debounce_s": (0, 600), "delay_min_s": (0, 3600), "delay_max_s": (0, 3600), "cps_min": (0.5, 50), "cps_max": (0.5, 50),
+              "gap_min_s": (0, 3600), "gap_max_s": (0, 3600), "comment_delay_min_s": (0, 86400), "comment_delay_max_s": (0, 86400),
+              "burst_size": (1, 1000), "rest_min_m": (0, 1440), "rest_max_m": (0, 1440)}
+
     def clean(self):
         d = super().clean()
+        for k, (lo, hi) in self.BOUNDS.items():   # 0 typing speed = division by zero = every reply stops
+            if d.get(k) is not None and not lo <= d[k] <= hi:
+                self.add_error(k, f"باید بین {lo} و {hi} باشد".translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")))
         for lo, hi in [("delay_min_s", "delay_max_s"), ("gap_min_s", "gap_max_s"), ("rest_min_m", "rest_max_m"),
                        ("comment_delay_min_s", "comment_delay_max_s"), ("cps_min", "cps_max")]:
             if d.get(lo) is not None and d.get(hi) is not None and d[lo] > d[hi]:
@@ -540,6 +549,14 @@ def accounts(request):
                                              "wa": whatsapp.status()})
 
 
+def _perr(e, n=200):
+    """Provider error for the user: logged in full, shown without the provider's name (it must never be visible) or ids."""
+    import logging
+    import re as _re
+    logging.getLogger(__name__).warning("provider error: %s", redact(e))
+    return _re.sub(r"(?i)zernio|late\.dev|api\.[a-z.]+", "سرویس", redact(e))[:n] or "خطا در ارتباط با اینستاگرام"
+
+
 def _connect_page(request, ok, text, acc=None, status=200):
     return render(request, "connect_done.html", {"ok": ok, "text": text, "acc": acc}, status=status)
 
@@ -549,8 +566,8 @@ def connect(request, platform):
     """Opens in its own browser tab. A one-time token in the callback path ties the return to this session."""
     if platform != "instagram":
         return redirect("/settings/?tab=connect")
-    re_pk = request.GET.get("re", "")
-    again = Account.objects.filter(kind="ig", pk=re_pk).exists() if re_pk.isdigit() else False
+    re_pk = to_int(request.GET.get("re"))
+    again = Account.objects.filter(kind="ig", pk=re_pk).exists() if re_pk else False
     if not again and Account.objects.filter(kind="ig").count() >= LIMITS["ig"]:
         return _connect_page(request, False, f"حداکثر {LIMITS['ig']} اکانت اینستاگرام مجاز است")
     tok = uuid.uuid4().hex
@@ -627,8 +644,8 @@ def conn_status(request):
 @login_required
 def wa_status(request):
     st = whatsapp.status()
-    if st.get("status") == "open" and st.get("me"):
-        jid = st["me"]
+    if st.get("status") == "open" and isinstance(st.get("me"), str) and st["me"]:   # sidecar answer is untrusted shape
+        jid = st["me"][:64]
         num = jid.split("@")[0].split(":")[0]
         if not Account.objects.filter(kind="wa").exists():
             Account.objects.create(kind="wa", external_id=jid, username=num)
@@ -853,7 +870,7 @@ def post_new(request):
                     sp.save(update_fields=["zernio_post_id"])
                     messages.success(request, "زمان‌بندی شد")
                 except Exception as e:
-                    service.finish(sp, "failed", str(e))
+                    service.finish(sp, "failed", _perr(e, 500))
                     messages.error(request, "ارسال به اینستاگرام ناموفق بود؛ جزئیات در فهرست زمان‌بندی")
                 return redirect(f"/posts/?type={tab}")
     now_l = timezone.localtime().replace(second=0, microsecond=0)
@@ -901,7 +918,7 @@ def studio_ai_edit(request):
     if err:
         return err
     prompt = str(d.get("prompt") or "").replace("\x00", "").strip()[:1000]
-    clips = [x for x in (d.get("clips") or [])[:30] if isinstance(x, (int, float)) and not isinstance(x, bool) and 0 < x <= 600]
+    clips = [x for x in (d.get("clips") if isinstance(d.get("clips"), list) else [])[:30] if isinstance(x, (int, float)) and not isinstance(x, bool) and 0 < x <= 600]
     if not prompt or not clips:
         return JsonResponse({"error": "اول ویدیو را باز کنید و درخواست را بنویسید"}, status=400)
     try:
@@ -922,7 +939,7 @@ def studio_ai_image(request):
     if err:
         return err
     prompt = str(d.get("prompt") or "").replace("\x00", "").strip()[:1000]
-    size = {"1:1": "1024x1024", "4:5": "1024x1280", "9:16": "1024x1792"}.get(d.get("ar"), "1024x1024")
+    size = {"1:1": "1024x1024", "4:5": "1024x1280", "9:16": "1024x1792"}.get(d.get("ar") if isinstance(d.get("ar"), str) else "", "1024x1024")
     if not prompt:
         return JsonResponse({"error": "توضیح را بنویسید"}, status=400)
     try:
@@ -990,7 +1007,7 @@ def post_edit(request, pk):
             try:
                 if sp.zernio_post_id:
                     zernio.update_post(sp.zernio_post_id, **_zbody(sp))
-            except Exception as e:
+            except Exception:
                 raise ValidationError("به‌روزرسانی در اینستاگرام ناموفق بود؛ دوباره تلاش کنید")
             if new_cover and old[1]:
                 try:
@@ -1027,7 +1044,7 @@ def post_delete(request, pk):
             pass
     service.remove_files(sp)
     sp.delete()
-    return redirect(request.POST.get("next") or "posts")
+    return back(request, "posts")
 
 
 # ---------- WhatsApp / Telegram template builder (separate from Instagram campaigns) ----------
@@ -1223,12 +1240,12 @@ def wa_reconnect(request):
         messages.success(request, "اتصال مجدد شروع شد. کد QR جدید چند ثانیه دیگر نمایش داده می‌شود")
     except Exception:
         messages.error(request, "سرویس واتس‌اپ در دسترس نیست")
-    return redirect(request.POST.get("next") or "settings")
+    return back(request, "settings")
 
 
 def _camp_export(request):
     from core import portable
-    ids = [int(x) for x in request.POST.getlist("ids") if x.isdigit()]
+    ids = [i for i in map(to_int, request.POST.getlist("ids")) if i]
     qs = Rule.objects.select_related("account").order_by("id")
     qs = qs.filter(pk__in=ids) if ids else qs
     data = portable.export(list(qs))
@@ -1376,4 +1393,4 @@ def settings_page(request):
 def notices_read(request):
     from core.models import Notice
     Notice.objects.filter(read=False).update(read=True)
-    return redirect(request.POST.get("next") or "dashboard")
+    return back(request, "dashboard")

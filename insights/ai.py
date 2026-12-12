@@ -1,7 +1,6 @@
 """Analysis by the server's own model (OpenAI-compatible endpoint kept in Setting: ins_ai_url / ins_ai_model / ins_ai_key[encrypted])."""
 import json
 import requests
-from core.models import Setting
 from django.utils import timezone
 from .models import AiReport, PostStat
 from . import engine
