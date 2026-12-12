@@ -32,7 +32,9 @@ class BackupCrypto(SimpleTestCase):
     def test_roundtrip_multi_chunk_and_empty(self):
         for data in (b"", b"x", os.urandom(self.m.CHUNK), os.urandom(self.m.CHUNK * 2 + 17)):
             blob = self.enc(data)
-            self.assertTrue(blob.startswith(self.m.MAGIC)); self.assertNotIn(data[:64] or b"\0" * 99, blob)
+            self.assertTrue(blob.startswith(self.m.MAGIC))
+            if len(data) >= 16:                                  # a 1-byte plaintext can appear in random ciphertext by chance
+                self.assertNotIn(data[:64], blob)
             self.assertEqual(self.dec(blob), data)
 
     def test_each_file_has_its_own_key_material(self):

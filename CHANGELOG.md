@@ -3,6 +3,10 @@
 All notable changes to Direct Panel. Versions follow [Semantic Versioning](https://semver.org): `MAJOR.MINOR.PATCH`.
 Only signed tags `vX.Y.Z` are releases; installs and the in-panel updater never install anything else.
 
+## [5.5.1] - 2026-12-12
+### Fixed
+- Flaky test: the backup-crypto round trip asserted that a 1-byte plaintext never occurs in random ciphertext (fails about 1 run in 20); the check now applies to plaintexts of 16+ bytes. No product change.
+
 ## [5.5.0] - 2026-12-12
 ### Added
 - Documentation: installation guide for Ubuntu and Debian, Zernio integration, backup/restore with a restore drill, troubleshooting table (English + Persian, `docs/`).
@@ -59,6 +63,7 @@ Only signed tags `vX.Y.Z` are releases; installs and the in-panel updater never 
 ## [5.0.0.2] and earlier
 WhatsApp/Telegram template builder with phone preview, server AI for replies/analytics/studio, Instagram-only inbox, one-click versioned updates, Studio video editor, analytics, CRM, campaign builder, WhatsApp mirror. (Pre-signed-release history; four-part numbers were used then.)
 
+[5.5.1]: https://github.com/babak021/testagram/releases/tag/v5.5.1
 [5.5.0]: https://github.com/babak021/testagram/releases/tag/v5.5.0
 [5.4.0]: https://github.com/babak021/testagram/releases/tag/v5.4.0
 [5.3.0]: https://github.com/babak021/testagram/releases/tag/v5.3.0
