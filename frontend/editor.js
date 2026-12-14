@@ -1,48 +1,60 @@
-import { probe, render, supported, outSize, drawSubs, plan, thumb, TRANS, MAX_TOTAL } from './engine.js';
+import { probe, probeImage, render, supported, outSize, drawSubs, drawLayers, drawSafe, plan, len, thumb, speechParts, frameAt, TRANS, ANIMS, SPEEDS, MAX_TOTAL } from './engine.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const FA = '۰۱۲۳۴۵۶۷۸۹';
 const fa = (v) => String(v).replace(/\d/g, (d) => FA[d]);
 const fmt = (t) => { t = Math.max(0, t); const m = Math.floor(t / 60), s = (t % 60).toFixed(1).padStart(4, '0'); return fa(`${m}:${s}`); };
-const MAX_IN = 700 * 1048576;
+const MAX_IN = 700 * 1048576, MAX_IMG = 30 * 1048576;
+const EMOJI = '🔥 ❤️ 😍 😂 👏 🎉 ✨ ⭐ 💯 ✅ 👇 👉 📌 🎁 🛍️ 💸 🏷️ ⚡ 🚀 📣 💬 📞 📍 🕒 🆕 ☕ 🌸 🍉 🎂 🌙'.split(' ');
 
 const LOOKS = {
   none: { b: 1, c: 1, s: 1, g: 0, sep: 0 }, warm: { b: 1.04, c: 1.05, s: 1.15, g: 0, sep: 0.18 },
   cool: { b: 1, c: 1.06, s: 0.95, g: 0, sep: 0 }, cine: { b: 0.96, c: 1.18, s: 0.88, g: 0, sep: 0.08 },
-  bw: { b: 1, c: 1.12, s: 1, g: 1, sep: 0 },
+  bw: { b: 1, c: 1.12, s: 1, g: 1, sep: 0 }, vivid: { b: 1.03, c: 1.12, s: 1.35, g: 0, sep: 0 }, fade: { b: 1.08, c: 0.86, s: 0.8, g: 0, sep: 0.1 },
 };
-const st = { clips: [], sel: 0, aspect: 'orig', look: { ...LOOKS.none }, subs: [], sub: { size: 5.2, pos: 'bottom', color: '#ffffff', bg: true },
-  music: null, musicVol: 0.35, origVol: 1, abort: null, result: null };
+const st = { clips: [], sel: 0, aspect: 'orig', fit: 'crop', safe: false, look: { ...LOOKS.none }, subs: [], sub: { size: 5.2, pos: 'bottom', color: '#ffffff', bg: true },
+  layers: [], lsel: -1, music: null, musicVol: 0.35, origVol: 1, duck: true, loud: true, abort: null, result: null, cover: null };
 
-const vid = $('#vid'), cv = $('#ov'), ctx = cv.getContext('2d'), stage = $('#stage'), mus = new Audio();
+const vid = $('#vid'), pimg = $('#pimg'), cv = $('#ov'), ctx = cv.getContext('2d'), bg = $('#bgc'), bgx = bg.getContext('2d'), stage = $('#stage'), mus = new Audio();
 
+$('#speed').innerHTML = SPEEDS.map((v) => `<option value="${v}">${fa(v)}×</option>`).join('');
 if (!supported()) { $('#unsupported').hidden = false; $('#drop').hidden = true; }
 
 /* ---------- clips ---------- */
 const cur = () => st.clips[st.sel];
-const clipLen = (c) => c.trim[1] - c.trim[0];
 const offset = () => plan(st.clips).S[st.sel] || 0;  // where the selected clip starts on the output timeline
-async function addClip(file, firstLoad) {
+const isImg = (c) => c && c.info.kind === 'image';
+/** Output-timeline time of what the preview shows now. */
+const nowT = () => { const c = cur(); if (!c) return 0; return isImg(c) ? offset() + (st.imgT || 0) : offset() + (vid.currentTime - c.trim[0]) / (c.speed || 1); };
+const clone = (c, trim) => ({ ...c, trim, tr: { ...c.tr }, thumb: c.thumb });
+async function addClip(file) {
   if (!file) return;
-  if (file.size > MAX_IN) return msg(`حجم ویدیو بیشتر از ${fa(700)} مگابایت است؛ ابتدا آن را کوتاه کنید`, true);
-  msg('در حال خواندن ویدیو…');
+  const image = /^image\//.test(file.type) || /\.(jpe?g|png|webp)$/i.test(file.name);
+  if (file.size > (image ? MAX_IMG : MAX_IN)) return msg(image ? 'حجم عکس حداکثر ۳۰ مگابایت است' : `حجم ویدیو بیشتر از ${fa(700)} مگابایت است؛ ابتدا آن را کوتاه کنید`, true);
+  msg(image ? 'در حال خواندن عکس…' : 'در حال خواندن ویدیو…');
   try {
-    const info = await probe(file);
-    const c = { file, info, url: URL.createObjectURL(file), trim: [0, Math.round(info.duration * 10) / 10], tr: { type: 'fade', dur: 0.6 }, thumb: '' };
+    const info = image ? await probeImage(file) : await probe(file);
+    const c = { file, info, url: URL.createObjectURL(file), trim: [0, image ? 3 : Math.round(info.duration * 10) / 10], speed: 1, tr: { type: 'fade', dur: 0.6 }, thumb: '' };
     if (plan([...st.clips, c]).total > MAX_TOTAL) { URL.revokeObjectURL(c.url); return msg(`مجموع طول ویدیو حداکثر ${fa(MAX_TOTAL / 60)} دقیقه است`, true); }
     st.clips.push(c);
     thumb(info, 0.5).then((u) => { c.thumb = u; strip(); }).catch(() => {});
     $('#drop').hidden = true; $('#work').hidden = false;
     select(st.clips.length - 1);
     msg('');
-  } catch (e) { msg(e.message === 'no-video' ? 'ویدیو در این فایل پیدا نشد' : 'این فرمت پشتیبانی نمی‌شود (mp4، mov، webm)', true); }
+  } catch (e) { msg(e.message === 'no-video' ? 'ویدیو در این فایل پیدا نشد' : image ? 'این عکس خوانده نشد (jpg، png، webp)' : 'این فرمت پشتیبانی نمی‌شود (mp4، mov، webm)', true); }
 }
 function select(i) {
   st.sel = Math.min(Math.max(0, i), st.clips.length - 1);
-  const c = cur(); vid.src = c.url; vid.load();
-  $('#meta').textContent = `${fa(c.info.width)}×${fa(c.info.height)} · ${fmt(c.info.duration)}${c.info.hasAudio ? '' : ' · بدون صدا'}`;
-  $('#ts').max = $('#te').max = c.info.duration;
+  const c = cur(), img = isImg(c);
+  vid.hidden = img; pimg.hidden = !img; st.imgT = 0;
+  if (img) { vid.pause(); vid.removeAttribute('src'); pimg.src = c.url; } else { vid.src = c.url; vid.load(); vid.playbackRate = c.speed || 1; }
+  $('#meta').textContent = img ? `عکس ${fa(c.info.width)}×${fa(c.info.height)}` : `${fa(c.info.width)}×${fa(c.info.height)} · ${fmt(c.info.duration)}${c.info.hasAudio ? '' : ' · بدون صدا'}`;
+  $('#vtrim').hidden = img; $('#itrim').hidden = !img;
+  if (!img) $('#ts').max = $('#te').max = c.info.duration;
+  $('#speed').value = String(c.speed || 1); $('#speedRow').hidden = img;
+  $('#silence').hidden = img || !c.info.hasAudio; $('#split').hidden = img;
+  $('#kb').checked = c.kb !== false;
   $('#oaudio').disabled = !st.clips.some((x) => x.info.hasAudio);
   layout(); trimUI(); strip();
 }
@@ -53,12 +65,13 @@ function strip() {
     const el = document.createElement('div'); el.className = 'clip' + (i === st.sel ? ' on' : '');
     el.innerHTML = '<button type="button" class="pick" aria-label="انتخاب"><img alt="" hidden><b class="num"></b><small></small></button><div class="ops"><button type="button" class="btn sm ghost" data-a="l" aria-label="یک جا به قبل" title="یک جا به قبل">→</button><button type="button" class="btn sm ghost" data-a="r" aria-label="یک جا به بعد" title="یک جا به بعد">←</button><button type="button" class="btn sm ghost danger" data-a="x" aria-label="حذف کلیپ" title="حذف کلیپ">✕</button></div>';
     const im = $('img', el); if (c.thumb) { im.src = c.thumb; im.hidden = false; }
-    $('b', el).textContent = fa(i + 1); $('small', el).textContent = fmt(clipLen(c));
+    $('b', el).textContent = fa(i + 1) + (isImg(c) ? ' 🖼' : '') + ((c.speed || 1) !== 1 ? ' ' + fa(c.speed) + '×' : '');
+    $('small', el).textContent = fmt(len(c));
     $('.pick', el).onclick = () => select(i);
     $('[data-a=l]', el).disabled = i === 0; $('[data-a=r]', el).disabled = i === last;
     $$('.ops button', el).forEach((b) => b.onclick = () => {
       const a = b.dataset.a;
-      if (a === 'x') { URL.revokeObjectURL(c.url); st.clips.splice(i, 1); if (!st.clips.length) return location.reload(); st.sel = Math.min(st.sel, st.clips.length - 1); select(st.sel); }
+      if (a === 'x') { if (!st.clips.some((x, j) => j !== i && x.url === c.url)) URL.revokeObjectURL(c.url); st.clips.splice(i, 1); if (!st.clips.length) return location.reload(); st.sel = Math.min(st.sel, st.clips.length - 1); select(st.sel); }
       else { const j = a === 'l' ? i - 1 : i + 1; if (j < 0 || j > last) return; [st.clips[i], st.clips[j]] = [st.clips[j], st.clips[i]]; select(st.sel === i ? j : st.sel === j ? i : st.sel); }
     });
     box.append(el);
@@ -84,7 +97,11 @@ function layout() {
   const [W, H] = outSize(st.clips[0].info.width, st.clips[0].info.height, st.aspect);
   stage.style.aspectRatio = `${W} / ${H}`;
   cv.width = Math.round(W / 2); cv.height = Math.round(H / 2);
-  vid.style.filter = lookCss(); frame();
+  const f = lookCss();
+  vid.style.filter = pimg.style.filter = f;
+  vid.style.objectFit = pimg.style.objectFit = st.fit === 'blur' ? 'contain' : 'cover';
+  bg.hidden = st.fit !== 'blur'; stage.classList.toggle('blurfit', st.fit === 'blur'); bg.style.filter = `${f} blur(14px) brightness(.7)`;
+  frame();
 }
 const lookCss = () => { const l = st.look; return `brightness(${l.b}) contrast(${l.c}) saturate(${l.s}) grayscale(${l.g}) sepia(${l.sep})`; };
 let queued = false;
@@ -94,28 +111,37 @@ function frame() {
 }
 function draw() {
   queued = false;
-  ctx.clearRect(0, 0, cv.width, cv.height);
   const c = cur();
-  if (c) drawSubs(ctx, cv.width, cv.height, st.subs, offset() + vid.currentTime - c.trim[0], st.sub);
-  const [a, b] = c ? c.trim : [0, 0];
-  if (!vid.paused && vid.currentTime >= b) { vid.pause(); vid.currentTime = a; }
-  $('#now').textContent = fmt(c ? offset() + vid.currentTime - c.trim[0] : 0);
-  if (!vid.paused && !document.hidden) frame();   // only animate while playing
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  if (c && st.fit === 'blur') { const src = isImg(c) ? pimg : vid; bg.width = 48; bg.height = Math.round(48 * cv.height / cv.width); try { const sw = src.videoWidth || src.naturalWidth, sh = src.videoHeight || src.naturalHeight, k = Math.max(bg.width / sw, bg.height / sh); if (sw) bgx.drawImage(src, (bg.width - sw * k) / 2, (bg.height - sh * k) / 2, sw * k, sh * k); } catch { /* not ready */ } }
+  const t = nowT();
+  drawLayers(ctx, cv.width, cv.height, st.layers, t, isImg(c) || vid.paused);
+  drawSubs(ctx, cv.width, cv.height, st.subs, t, st.sub);
+  if (st.lsel >= 0 && st.layers[st.lsel]?._box) { const b = st.layers[st.lsel]._box; ctx.save(); ctx.strokeStyle = '#38bdf8'; ctx.setLineDash([5, 4]); ctx.lineWidth = 2; ctx.strokeRect(b[0] - 3, b[1] - 3, b[2] + 6, b[3] + 6); ctx.restore(); }
+  if (st.safe) drawSafe(ctx, cv.width, cv.height);
+  if (c && !isImg(c)) { const [a, b] = c.trim; if (!vid.paused && vid.currentTime >= b) { vid.pause(); vid.currentTime = a; } }
+  $('#now').textContent = fmt(t);
+  if (c && !isImg(c) && !vid.paused && !document.hidden) frame();   // only animate while playing
 }
 ['play', 'seeked', 'timeupdate', 'loadeddata'].forEach((ev) => vid.addEventListener(ev, frame));
-vid.addEventListener('play', () => { const t = cur().trim; if (vid.currentTime < t[0] || vid.currentTime >= t[1]) vid.currentTime = t[0]; syncMusic(true); });
+pimg.addEventListener('load', frame);
+vid.addEventListener('play', () => { const t = cur().trim; if (vid.currentTime < t[0] || vid.currentTime >= t[1]) vid.currentTime = t[0]; vid.playbackRate = cur().speed || 1; syncMusic(true); });
 vid.addEventListener('pause', () => mus.pause());
 vid.addEventListener('seeked', () => syncMusic(!vid.paused));
 function syncMusic(play) {
   if (!st.music) return;
   mus.volume = st.musicVol; vid.volume = st.origVol;
-  mus.currentTime = Math.max(0, offset() + vid.currentTime - cur().trim[0]) % (mus.duration || 1e9);
+  mus.currentTime = Math.max(0, nowT()) % (mus.duration || 1e9);
   if (play) mus.play().catch(() => {});
 }
+$$('[name=fit]').forEach((r) => r.onchange = () => { st.fit = r.value; layout(); });
+$('#safe').onchange = (e) => { st.safe = e.target.checked; frame(); };
 
-/* ---------- trim (selected clip) ---------- */
+/* ---------- trim / speed / split / silence (selected clip) ---------- */
 function trimUI() {
-  const c = cur(); if (!c) return; const [a, b] = c.trim; $('#ts').value = a; $('#te').value = b;
+  const c = cur(); if (!c) return;
+  if (isImg(c)) { $('#idur').value = c.trim[1]; $('#iduv').textContent = fa(c.trim[1].toFixed(1)) + ' ثانیه'; return; }
+  const [a, b] = c.trim; $('#ts').value = a; $('#te').value = b;
   $('#tsv').textContent = fmt(a); $('#tev').textContent = fmt(b);
 }
 function setTrim(a, b) {
@@ -130,12 +156,106 @@ $('#ts').oninput = (e) => { setTrim(+e.target.value, cur().trim[1]); vid.current
 $('#te').oninput = (e) => { setTrim(cur().trim[0], +e.target.value); vid.currentTime = Math.max(0, cur().trim[1] - 0.1); };
 $('#tsHere').onclick = () => setTrim(vid.currentTime, cur().trim[1]);
 $('#teHere').onclick = () => setTrim(cur().trim[0], vid.currentTime);
+$('#idur').oninput = (e) => { cur().trim = [0, +e.target.value]; trimUI(); strip(); };
+$('#kb').onchange = (e) => { cur().kb = e.target.checked; };
+$('#speed').onchange = (e) => {
+  const c = cur(), old = c.speed; c.speed = +e.target.value;
+  if (plan(st.clips).total > MAX_TOTAL) { c.speed = old; e.target.value = String(old); return msg(`مجموع طول ویدیو حداکثر ${fa(MAX_TOTAL / 60)} دقیقه است`, true); }
+  vid.playbackRate = c.speed; strip(); frame();
+};
+$('#split').onclick = () => {
+  const c = cur(), t = vid.currentTime;
+  if (t - c.trim[0] < 0.3 || c.trim[1] - t < 0.3) return msg('برای برش، نشانگر را جایی وسط کلیپ ببرید', true);
+  const b = clone(c, [t, c.trim[1]]); c.trim = [c.trim[0], t]; c.tr = { type: 'none', dur: 0.6 };
+  st.clips.splice(st.sel + 1, 0, b); strip(); msg('کلیپ در همین لحظه دو تکه شد');
+};
+$('#silence').onclick = async () => {
+  const c = cur(), btn = $('#silence'); btn.disabled = true; msg('در حال پیدا کردن مکث‌ها…');
+  try {
+    const parts = await speechParts(c.info, c.trim);
+    if (parts.length <= 1 && Math.abs(parts[0][0] - c.trim[0]) < 0.05 && Math.abs(parts[0][1] - c.trim[1]) < 0.05) return msg('مکث قابل حذفی پیدا نشد');
+    const before = len(c), tr = c.tr, pieces = parts.map((p, k) => ({ ...clone(c, p), tr: k < parts.length - 1 ? { type: 'none', dur: 0.6 } : { ...tr } }));
+    st.clips.splice(st.sel, 1, ...pieces);
+    const after = pieces.reduce((s, x) => s + len(x), 0);
+    select(st.sel); msg(`${fa(parts.length)} تکه ماند؛ ${fa((before - after).toFixed(1))} ثانیه مکث حذف شد`);
+  } catch { msg('بررسی صدا ممکن نشد', true); } finally { btn.disabled = false; }
+};
 $('#addclip').onchange = async (e) => { const fs = [...e.target.files]; e.target.value = ''; for (const f of fs) await addClip(f); };
 
 /* ---------- look / aspect ---------- */
 $$('[name=aspect]').forEach((r) => r.onchange = () => { st.aspect = r.value; layout(); });
 $$('[name=look]').forEach((r) => r.onchange = () => { st.look = { ...LOOKS[r.value] }; ['b', 'c', 's'].forEach((k) => $('#f' + k).value = st.look[k]); layout(); });
 ['b', 'c', 's'].forEach((k) => $('#f' + k).oninput = (e) => { st.look[k] = +e.target.value; layout(); });
+
+/* ---------- layers: text / sticker / logo ---------- */
+function addLayer(l) {
+  const t = nowT(), total = plan(st.clips).total;
+  st.layers.push({ x: 0.5, y: 0.42, size: 0.3, s: Math.min(t, Math.max(0, total - 1)), e: Math.min(total, t + 3), anim: 'pop', color: '#ffffff', bg: '#7c3aed', style: 'box', weight: 800, ...l });
+  st.lsel = st.layers.length - 1; renderLayers(); frame();
+}
+$('#addText').onclick = () => addLayer({ type: 'text', text: 'متن شما', y: [0.42, 0.3, 0.54][st.layers.filter((l) => l.type === 'text').length % 3] });
+$('#emojis').innerHTML = EMOJI.map((e) => `<button type="button" class="emo" aria-label="استیکر ${e}">${e}</button>`).join('');
+$$('#emojis .emo').forEach((b) => b.onclick = () => { addLayer({ type: 'emoji', text: b.textContent, size: 0.22, anim: 'pop', y: 0.62, x: 0.5 + ((st.layers.length % 3) - 1) * 0.2 }); $('#emojis').hidden = true; });
+$('#addEmoji').onclick = () => { $('#emojis').hidden = !$('#emojis').hidden; };
+$('#logo').onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (f.size > 10 * 1048576) return msg('حجم لوگو حداکثر ۱۰ مگابایت', true);
+  try { const bmp = await createImageBitmap(f); const total = plan(st.clips).total; addLayer({ type: 'image', bmp, size: 0.22, x: 0.82, y: 0.1, s: 0, e: total, anim: 'fade', name: f.name }); } catch { msg('این عکس خوانده نشد', true); }
+};
+function renderLayers() {
+  const box = $('#layers'); box.textContent = '';
+  const total = plan(st.clips).total;
+  st.layers.forEach((l, i) => {
+    const r = document.createElement('div'); r.className = 'layer' + (i === st.lsel ? ' on' : '');
+    const name = l.type === 'text' ? 'متن' : l.type === 'emoji' ? 'استیکر ' + l.text : 'لوگو';
+    r.innerHTML = `<div class="lh"><button type="button" class="btn sm ghost lpick"></button><span class="t2"><bdi class="lt"></bdi></span><button type="button" class="btn sm ghost danger" data-a="x" aria-label="حذف">×</button></div>
+      <div class="lb">${l.type === 'text' ? '<textarea rows="2" dir="auto" aria-label="متن"></textarea>' : ''}
+      <div class="row3"><label>از <input type="number" class="n ls" step="0.1" min="0"></label><label>تا <input type="number" class="n le" step="0.1" min="0"></label><button type="button" class="btn sm lall">تمام ویدیو</button></div>
+      <div class="row3"><label>حرکت <select class="la">${Object.entries(ANIMS).filter(([k]) => k !== 'type' || l.type === 'text').map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label><label>اندازه <input type="range" class="lz" min="0.08" max="0.9" step="0.01"></label></div>
+      ${l.type === 'text' ? `<div class="row3"><label>سبک <select class="lst"><option value="box">کادر رنگی</option><option value="outline">دورخط</option><option value="shadow">سایه</option><option value="plain">ساده</option></select></label><label class="swatch"><span>متن</span><input type="color" class="lc"></label><label class="swatch"><span>کادر</span><input type="color" class="lbg"></label></div>` : ''}
+      ${l.type === 'image' ? '<label class="check"><input type="checkbox" class="lr"> <span>گرد</span></label>' : ''}</div>`;
+    $('.lpick', r).textContent = name; $('.lt', r).textContent = l.type === 'text' ? (l.text || '').slice(0, 24) : fmt(l.s) + ' تا ' + fmt(l.e);
+    $('.lpick', r).onclick = () => { st.lsel = i === st.lsel ? -1 : i; seekTo(l.s + 0.5); renderLayers(); };
+    $('[data-a=x]', r).onclick = () => { st.layers.splice(i, 1); st.lsel = -1; renderLayers(); frame(); };
+    const ta = $('textarea', r); if (ta) { ta.value = l.text; ta.oninput = () => { l.text = ta.value; $('.lt', r).textContent = l.text.slice(0, 24); frame(); }; }
+    const ls = $('.ls', r), le = $('.le', r); ls.value = l.s.toFixed(1); le.value = l.e.toFixed(1);
+    ls.onchange = () => { l.s = Math.min(Math.max(0, +ls.value), l.e - 0.2); renderLayers(); frame(); };
+    le.onchange = () => { l.e = Math.min(total, Math.max(l.s + 0.2, +le.value)); renderLayers(); frame(); };
+    $('.lall', r).onclick = () => { l.s = 0; l.e = total; renderLayers(); frame(); };
+    const la = $('.la', r); la.value = l.anim; la.onchange = () => { l.anim = la.value; seekTo(l.s); frame(); };
+    const lz = $('.lz', r); lz.value = l.size; lz.oninput = () => { l.size = +lz.value; frame(); };
+    if (l.type === 'text') {
+      const s = $('.lst', r), c = $('.lc', r), b = $('.lbg', r); s.value = l.style; c.value = l.color; b.value = l.bg;
+      s.onchange = () => { l.style = s.value; frame(); }; c.oninput = () => { l.color = c.value; frame(); }; b.oninput = () => { l.bg = b.value; frame(); };
+    }
+    const lr = $('.lr', r); if (lr) { lr.checked = !!l.round; lr.onchange = () => { l.round = lr.checked; frame(); }; }
+    box.append(r);
+  });
+  $('#lcount').textContent = fa(st.layers.length);
+  stage.classList.toggle('drag', st.lsel >= 0);
+}
+/** Jump the preview to output time t (selects the clip that shows it). */
+function seekTo(t) {
+  const P = plan(st.clips); let i = 0; for (let k = 0; k < st.clips.length; k++) if (t >= P.S[k]) i = k;
+  if (i !== st.sel) select(i);
+  const c = cur(); if (isImg(c)) { st.imgT = Math.max(0, t - P.S[i]); frame(); } else vid.currentTime = c.trim[0] + Math.max(0, t - P.S[i]) * (c.speed || 1);
+}
+// drag the selected layer on the preview (pointer events only while a layer is selected)
+let dragging = null;
+cv.addEventListener('pointerdown', (e) => {
+  const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) * cv.width / r.width, y = (e.clientY - r.top) * cv.height / r.height;
+  const hit = st.layers.map((l, i) => [l, i]).reverse().find(([l]) => l._box && x >= l._box[0] && x <= l._box[0] + l._box[2] && y >= l._box[1] && y <= l._box[1] + l._box[3]);
+  if (!hit) { st.lsel = -1; renderLayers(); frame(); return; }
+  st.lsel = hit[1]; renderLayers(); dragging = { l: hit[0], dx: hit[0].x - x / cv.width, dy: hit[0].y - y / cv.height }; cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener('pointermove', (e) => {
+  if (!dragging) return;
+  const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  let nx = Math.min(0.98, Math.max(0.02, x + dragging.dx)), ny = Math.min(0.98, Math.max(0.02, y + dragging.dy));
+  if (Math.abs(nx - 0.5) < 0.015) nx = 0.5;   // snap to the vertical centre line
+  dragging.l.x = nx; dragging.l.y = ny; frame();
+});
+['pointerup', 'pointercancel'].forEach((ev) => cv.addEventListener(ev, () => { dragging = null; }));
 
 /* ---------- subtitles ---------- */
 function renderSubs() {
@@ -148,14 +268,14 @@ function renderSubs() {
     a.onchange = () => { s.s = Math.max(0, +a.value); renderSubs(); };
     b.onchange = () => { s.e = Math.max(s.s + 0.2, +b.value); renderSubs(); };
     t.oninput = () => { s.t = t.value; frame(); };
-    t.onfocus = () => { const P = plan(st.clips); let i = P.S.findLastIndex((x) => x <= s.s + 1e-6); i = Math.max(0, i); if (i !== st.sel) select(i); vid.currentTime = cur().trim[0] + Math.max(0, s.s - P.S[i]); };
+    t.onfocus = () => seekTo(s.s);
     $('button', r).onclick = () => { st.subs.splice(i, 1); renderSubs(); };
     box.append(r);
   });
   $('#subcount').textContent = fa(st.subs.length); frame();
 }
 $('#subAdd').onclick = () => {
-  const s = Math.max(0, offset() + vid.currentTime - cur().trim[0]); st.subs.push({ s, e: Math.min(plan(st.clips).total, s + 2.5), t: '' }); renderSubs();
+  const s = Math.max(0, nowT()); st.subs.push({ s, e: Math.min(plan(st.clips).total, s + 2.5), t: '' }); renderSubs();
   const rows = $$('#subs textarea'); rows[rows.length ? st.subs.findIndex((x) => x.s === s) : 0]?.focus();
 };
 function parseSrt(txt) {
@@ -192,6 +312,22 @@ $('#music').onchange = (e) => {
 $('#mdel').onclick = () => { st.music = null; mus.pause(); mus.removeAttribute('src'); $('#music').value = ''; $('#mrow').hidden = true; };
 $('#mvol').oninput = (e) => { st.musicVol = +e.target.value; mus.volume = st.musicVol; };
 $('#oaudio').oninput = (e) => { st.origVol = +e.target.value; vid.volume = st.origVol; };
+$('#duck').onchange = (e) => { st.duck = e.target.checked; };
+$('#loud').onchange = (e) => { st.loud = e.target.checked; };
+
+/* ---------- cover (reel thumbnail) ---------- */
+const job = (scale) => ({ clips: st.clips.map((c) => ({ info: c.info, trim: c.trim, speed: c.speed, kb: c.kb, tr: c.tr })), aspect: st.aspect, fit: st.fit, filter: st.look, subs: st.subs, subStyle: st.sub,
+  layers: st.layers, music: st.music, musicVol: st.musicVol, origVol: st.origVol, duck: st.duck, loud: st.loud, scale });
+$('#coverGo').onclick = async () => {
+  const b = $('#coverGo'); b.disabled = true;
+  try {
+    const blob = await frameAt(job(0), nowT(), { text: $('#ctitle').value, style: $('#cstyle').value, color: $('#ccol').value, bg: $('#cbg').value, y: +$('#cy').value, size: +$('#csize').value });
+    if (st.cover) URL.revokeObjectURL(st.cover.url);
+    st.cover = { blob, url: URL.createObjectURL(blob) };
+    $('#cimg').src = st.cover.url; $('#cout').hidden = false;
+  } catch { msg('ساخت کاور ناموفق بود', true); } finally { b.disabled = false; }
+};
+$('#cdl').onclick = () => st.cover && dl(st.cover.blob, 'cover-' + Date.now() + '.jpg');
 
 /* ---------- export ---------- */
 async function build(scale) {
@@ -200,8 +336,7 @@ async function build(scale) {
   vid.pause(); st.abort = new AbortController();
   $('#go').hidden = $('#quick').hidden = true; $('#cancel').hidden = false; $('#prog').hidden = false; $('#pbar').value = 0; msg(scale ? 'در حال ساخت پیش‌نمایش…' : 'در حال ساخت ویدیو… این صفحه را نبندید');
   try {
-    const blob = await render({ clips: st.clips.map((c) => ({ info: c.info, trim: c.trim, tr: c.tr })), aspect: st.aspect, filter: st.look, subs: st.subs, subStyle: st.sub, music: st.music,
-      musicVol: st.musicVol, origVol: st.origVol, scale, signal: st.abort.signal, onProgress: (p) => { $('#pbar').value = p; $('#pct').textContent = fa(Math.round(p * 100)) + '٪'; } });
+    const blob = await render({ ...job(scale), signal: st.abort.signal, onProgress: (p) => { $('#pbar').value = p; $('#pct').textContent = fa(Math.round(p * 100)) + '٪'; } });
     st.result = { blob, url: URL.createObjectURL(blob) };
     $('#outv').src = st.result.url; $('#outsz').textContent = (scale ? 'پیش‌نمایش · ' : '') + fa((blob.size / 1048576).toFixed(1)) + ' مگابایت'; $('#out').hidden = false; msg(scale ? 'پیش‌نمایش آماده است؛ نسخهٔ نهایی با «ساخت ویدیو» ساخته می‌شود' : 'آماده است');
     $('#dl').hidden = $('#use').hidden = !!scale;
@@ -217,7 +352,7 @@ function dl(blob, name) { const a = document.createElement('a'); a.href = URL.cr
 $('#dl').onclick = () => st.result && dl(st.result.blob, 'studio-' + Date.now() + '.mp4');
 $('#use').onclick = async () => {
   if (!st.result) return;
-  try { await window.StudioHandoff.put(st.result.blob); location.href = $('#use').dataset.next; } catch { msg('انتقال ناموفق بود؛ فایل را دانلود و در زمان‌بندی انتخاب کنید', true); }
+  try { await window.StudioHandoff.put(st.result.blob, st.cover?.blob); location.href = $('#use').dataset.next; } catch { msg('انتقال ناموفق بود؛ فایل را دانلود و در زمان‌بندی انتخاب کنید', true); }
 };
 
 /* ---------- AI assistant (server model returns a validated list of edit ops) ---------- */
@@ -230,7 +365,7 @@ function applyOps(ops) {
     else if (o.op === 'clear_subs') st.subs = [];
     else if (o.op === 'sub_style') { Object.assign(st.sub, o); delete st.sub.op; $('#ssize').value = st.sub.size; $('#scol').value = st.sub.color; $('#sbg').checked = st.sub.bg; const r = $(`[name=spos][value="${st.sub.pos}"]`); if (r) r.checked = true; }
     else if (o.op === 'volume') { if ('orig' in o) { st.origVol = o.orig; $('#oaudio').value = o.orig; vid.volume = o.orig; } if ('music' in o) { st.musicVol = o.music; $('#mvol').value = o.music; mus.volume = o.music; } }
-    else if (o.op === 'trim' && st.clips[o.clip]) { const c = st.clips[o.clip], d = c.info.duration; c.trim = [Math.min(o.s, d), Math.min(o.e, d)]; }
+    else if (o.op === 'trim' && st.clips[o.clip] && !isImg(st.clips[o.clip])) { const c = st.clips[o.clip], d = c.info.duration; c.trim = [Math.min(o.s, d), Math.min(o.e, d)]; }
   }
   ['b', 'c', 's'].forEach((k) => $('#f' + k).value = st.look[k]);
   if (plan(st.clips).total > MAX_TOTAL) msg(`مجموع طول ویدیو حداکثر ${fa(MAX_TOTAL / 60)} دقیقه است`, true);
@@ -244,7 +379,7 @@ if (ai) ai.onsubmit = async (e) => {
   b.disabled = true; out.textContent = 'در حال فکر کردن…';
   try {
     const r = await fetch(ai.action, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': ai.dataset.csrf },
-      body: JSON.stringify({ prompt: q, clips: st.clips.map(clipLen) }) });
+      body: JSON.stringify({ prompt: q, clips: st.clips.map(len) }) });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || 'خطا');
     applyOps(j.ops || []); out.textContent = j.note || 'انجام شد';
@@ -258,4 +393,5 @@ pick.onchange = async () => { for (const f of [...pick.files]) await addClip(f);
 ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
 drop.addEventListener('drop', async (e) => { for (const f of [...e.dataTransfer.files]) await addClip(f); });
 $('#again').onclick = () => { vid.pause(); location.reload(); };
-renderSubs();
+renderSubs(); renderLayers();
+window.__studio = st;   // e2e tests read state here

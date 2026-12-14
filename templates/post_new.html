@@ -1,7 +1,5 @@
 {% extends "base.html" %}{% load ui static %}
-{% block title %}ساخت زمان‌بندی{% if request.GET.from == 'studio' %}<script src="{% static 'js/studio-handoff.js' %}"></script>
-<script>(async function(){try{var b=await StudioHandoff.take();if(!b)return;var f=new File([b],'studio.mp4',{type:'video/mp4'}),dt=new DataTransfer();dt.items.add(f);var m=document.getElementById('media');m.files=dt.files;m.dispatchEvent(new Event('change',{bubbles:true}))}catch(e){}})()</script>{% endif %}
-{% endblock %}
+{% block title %}ساخت زمان‌بندی{% endblock %}
 {% block content %}
 <form method="post" enctype="multipart/form-data" id="pf" class="cmp mc">
 {% csrf_token %}<input type="hidden" name="nonce" value="{{ nonce }}">
@@ -217,4 +215,8 @@
   sync();
 })();
 </script>
+{% if request.GET.from == 'studio' %}<script src="{% static 'js/studio-handoff.js' %}"></script>
+<script>(async function(){function put(id,file){var el=document.getElementById(id);if(!el)return;var dt=new DataTransfer();dt.items.add(file);el.files=dt.files;el.dispatchEvent(new Event('change',{bubbles:true}))}
+try{var b=await StudioHandoff.take();if(!b)return;var img=/^image\//.test(b.type);put('media',new File([b],img?'studio.jpg':'studio.mp4',{type:img?b.type:'video/mp4'}));
+var c=img?null:await StudioHandoff.takeCover();if(c)put('cover',new File([c],'cover.jpg',{type:'image/jpeg'}))}catch(e){}})()</script>{% endif %}
 {% endblock %}

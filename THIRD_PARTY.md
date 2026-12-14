@@ -8,6 +8,7 @@ All are compatible with distributing this project under MIT. Full licence texts 
 | Component | Where | Licence |
 |---|---|---|
 | Vazirmatn font | `static/fonts/Vazirmatn.woff2` | SIL Open Font License 1.1 (`static/fonts/OFL.txt`) |
+| Konva 10 (built into `static/js/studio/`) | browser image maker | MIT |
 | Mediabunny, @mediabunny/aac-encoder (built into `static/js/studio/`) | browser video editor | MPL-2.0 (file-level copyleft: their source files stay MPL; source at https://github.com/Vanilagy/mediabunny) |
 
 ## Python (installed in the web image, `requirements.txt`)

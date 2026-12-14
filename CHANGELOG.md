@@ -3,6 +3,21 @@
 All notable changes to Direct Panel. Versions follow [Semantic Versioning](https://semver.org): `MAJOR.MINOR.PATCH`.
 Only signed tags `vX.Y.Z` are releases; installs and the in-panel updater never install anything else.
 
+## [5.7.0] - 2026-12-14
+Studio: a richer video editor and a real image maker. Everything still runs in the user's browser; nothing is uploaded until they publish.
+### Video editor
+- Text, emoji sticker and logo layers with timing and in/out motion (fade, slide, zoom, pop, typewriter); drag them on the preview, centre snap.
+- Photos as clips (slideshow reels) with a gentle Ken Burns zoom.
+- "Fit with blurred background" instead of cropping when the aspect changes; Instagram reels safe-zone guide (preview only).
+- 11 transitions (added dip to black, white flash, slide, push, slide up, circle, zoom, blur).
+- Per-clip speed 0.5x to 2x, split at the playhead, and one-click removal of pauses and silences.
+- Music ducks automatically while someone speaks; loudness normalisation with a soft limiter. 2 more looks (vivid, soft).
+- Reel cover: any frame plus a title, sent to the schedule form together with the video.
+### Image maker
+- New canvas editor for posts (1:1, 4:5) and stories (9:16): 6 ready templates, titles, text, badges, stickers, shapes, photos and logos, gradient/photo backgrounds with filters, undo/redo, keyboard shortcuts, auto-saved draft in the browser, PNG/JPG export and "use in schedule". Works without any AI model; an AI-made image can become its background.
+### Fixed
+- The schedule page's studio handoff script sat inside `<title>`, so a studio video never reached the form.
+
 ## [5.6.0] - 2026-12-12
 Full audit (3 independent code reviews, 41 findings) plus load, chaos and security simulation on a throwaway install.
 ### Security

@@ -7,23 +7,32 @@
 <p class="help err" id="unsupported" hidden>این مرورگر ساخت ویدیو را پشتیبانی نمی‌کند. Chrome یا Edge به‌روز استفاده کنید.</p>
 
 <label class="g pad dropzone" id="drop" for="pick">
-  <b>ویدیو را اینجا بیندازید یا انتخاب کنید</b>
-  <span class="help">mp4، mov یا webm، هر کدام تا ۷۰۰ مگابایت؛ می‌توانید چند ویدیو را با هم انتخاب کنید. ویدیو روی دستگاه شما پردازش می‌شود و جایی ارسال نمی‌شود.</span>
-  <input type="file" id="pick" multiple accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm">
+  <b>ویدیو یا عکس را اینجا بیندازید یا انتخاب کنید</b>
+  <span class="help">ویدیو mp4، mov یا webm تا ۷۰۰ مگابایت؛ عکس jpg، png یا webp (از چند عکس هم ریلز ساخته می‌شود). همه‌چیز روی دستگاه شما پردازش می‌شود و جایی ارسال نمی‌شود.</span>
+  <input type="file" id="pick" multiple accept="video/mp4,video/quicktime,video/webm,image/jpeg,image/png,image/webp,.mp4,.mov,.webm,.jpg,.jpeg,.png,.webp">
 </label>
 
 <div id="work" class="ed" hidden>
   <div class="ed-stage">
-    <div class="ed-view"><div class="stage" id="stage"><video id="vid" controls playsinline preload="auto"></video><canvas id="ov" aria-hidden="true"></canvas></div></div>
+    <div class="ed-view"><div class="stage" id="stage"><canvas id="bgc" class="bgc" hidden aria-hidden="true"></canvas><video id="vid" controls playsinline preload="auto"></video><img id="pimg" alt="" hidden><canvas id="ov" aria-hidden="true"></canvas></div></div>
     <div class="ed-bar"><span class="t2" id="meta"></span><span class="t2"><bdi>زمان فعلی: <span id="now">۰:۰۰.۰</span></bdi></span></div>
     <div class="g pad ed-clips"><h3>کلیپ‌ها <small>(<span id="ccount">۱</span>) · مدت کل <bdi id="total">۰:۰۰.۰</bdi></small></h3>
       <div id="strip" class="strip"></div>
-      <label class="btn sm" for="addclip">+ افزودن ویدیو</label><input type="file" id="addclip" multiple accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" hidden>
+      <label class="btn sm" for="addclip">+ افزودن ویدیو یا عکس</label><input type="file" id="addclip" multiple accept="video/mp4,video/quicktime,video/webm,image/jpeg,image/png,image/webp,.mp4,.mov,.webm,.jpg,.jpeg,.png,.webp" hidden>
       <p class="help">ترتیب با فلش‌ها عوض می‌شود. نوع و مدت انتقال بین هر دو کلیپ جدا تنظیم می‌شود.</p></div>
-    <div class="g pad ed-trim"><h3>برش کلیپ انتخاب‌شده</h3>
-      <div class="trim"><label for="ts">شروع <bdi id="tsv"></bdi></label><input type="range" id="ts" min="0" step="0.1"><button type="button" class="btn sm" id="tsHere">از اینجا</button></div>
-      <div class="trim"><label for="te">پایان <bdi id="tev"></bdi></label><input type="range" id="te" min="0" step="0.1"><button type="button" class="btn sm" id="teHere">تا اینجا</button></div>
-      <p class="help">مدت خروجی کل: <bdi id="tdur"></bdi></p>
+    <div class="g pad ed-trim"><h3>کلیپ انتخاب‌شده</h3>
+      <div id="vtrim">
+        <div class="trim"><label for="ts">شروع <bdi id="tsv"></bdi></label><input type="range" id="ts" min="0" step="0.1"><button type="button" class="btn sm" id="tsHere">از اینجا</button></div>
+        <div class="trim"><label for="te">پایان <bdi id="tev"></bdi></label><input type="range" id="te" min="0" step="0.1"><button type="button" class="btn sm" id="teHere">تا اینجا</button></div>
+      </div>
+      <div id="itrim" hidden>
+        <div class="trim"><label for="idur">مدت نمایش عکس <bdi id="iduv"></bdi></label><input type="range" id="idur" min="1" max="10" step="0.5" value="3"></div>
+        <label class="check"><input type="checkbox" id="kb" checked> <span>حرکت آرام دوربین (زوم)</span></label>
+      </div>
+      <div class="cliptools"><label id="speedRow">سرعت <select id="speed" aria-label="سرعت کلیپ"></select></label>
+        <button type="button" class="btn sm" id="split">دو تکه در همین لحظه</button>
+        <button type="button" class="btn sm" id="silence">حذف مکث‌ها و سکوت‌ها</button></div>
+      <p class="help">مدت خروجی کل: <bdi id="tdur"></bdi>. با تغییر سرعت، زیر و بمی صدا هم عوض می‌شود.</p>
     </div>
   </div>
 
@@ -35,7 +44,20 @@
         <label><input type="radio" name="aspect" value="4:5"><span>۴:۵</span></label>
         <label><input type="radio" name="aspect" value="1:1"><span>۱:۱</span></label>
       </span>
-      <p class="help">برای تغییر نسبت، تصویر از مرکز بریده می‌شود</p>
+      <span class="seg" role="radiogroup" aria-label="جاگیری تصویر">
+        <label><input type="radio" name="fit" value="crop" checked><span>برش از مرکز</span></label>
+        <label><input type="radio" name="fit" value="blur"><span>کامل با پس‌زمینهٔ محو</span></label>
+      </span>
+      <label class="check"><input type="checkbox" id="safe"> <span>نمایش محدودهٔ امن ریلز</span></label>
+      <p class="help">قسمت‌های قرمز زیر دکمه‌ها و کپشن اینستاگرام می‌روند؛ متن مهم را آنجا نگذارید. این راهنما در خروجی نیست.</p>
+    </section>
+
+    <section class="g pad"><h3>متن، استیکر و لوگو <small>(<span id="lcount">۰</span>)</small></h3>
+      <div class="subtools"><button type="button" class="btn sm pr" id="addText">+ متن</button><button type="button" class="btn sm" id="addEmoji">+ استیکر</button>
+        <label class="btn sm" for="logo">+ لوگو یا عکس</label><input type="file" id="logo" accept="image/png,image/jpeg,image/webp" hidden></div>
+      <div id="emojis" class="emojis" hidden></div>
+      <div id="layers" class="layers"></div>
+      <p class="help">برای جابه‌جایی، لایه را انتخاب کنید و روی تصویر بکشید.</p>
     </section>
 
     <section class="g pad"><h3>رنگ و فیلتر</h3>
@@ -44,6 +66,8 @@
         <label><input type="radio" name="look" value="warm"><span>گرم</span></label>
         <label><input type="radio" name="look" value="cool"><span>سرد</span></label>
         <label><input type="radio" name="look" value="cine"><span>سینمایی</span></label>
+        <label><input type="radio" name="look" value="vivid"><span>پررنگ</span></label>
+        <label><input type="radio" name="look" value="fade"><span>ملایم</span></label>
         <label><input type="radio" name="look" value="bw"><span>سیاه‌وسفید</span></label>
       </span>
       <div class="field"><label for="fb">روشنایی</label><input type="range" id="fb" min=".6" max="1.4" step=".02" value="1"></div>
@@ -71,7 +95,20 @@
       <div id="mrow" hidden class="field"><div class="row2"><bdi id="mname" class="t2" style="flex:1"></bdi><button type="button" class="btn sm ghost danger" id="mdel">حذف</button></div>
         <label for="mvol">صدای موسیقی</label><input type="range" id="mvol" min="0" max="1" step=".05" value=".35"></div>
       <div class="field"><label for="oaudio">صدای اصلی ویدیو</label><input type="range" id="oaudio" min="0" max="1" step=".05" value="1"></div>
+      <label class="check"><input type="checkbox" id="duck" checked> <span>هنگام صحبت، موسیقی خودکار آرام شود</span></label>
+      <label class="check"><input type="checkbox" id="loud" checked> <span>یکسان‌سازی بلندی صدا</span></label>
       <p class="help">موسیقی اگر کوتاه‌تر باشد تکرار می‌شود و در ثانیه‌های آخر محو می‌شود</p>
+    </section>
+
+    <section class="g pad"><h3>کاور ریلز</h3>
+      <p class="help">ویدیو را روی فریم دلخواه نگه دارید، عنوان بنویسید و کاور بسازید.</p>
+      <div class="field"><label for="ctitle">عنوان روی کاور</label><input id="ctitle" maxlength="80" dir="auto" placeholder="مثلاً: ۳ ترفند عکاسی با موبایل"></div>
+      <div class="row3"><label>سبک <select id="cstyle"><option value="box">کادر رنگی</option><option value="outline">دورخط</option><option value="shadow">سایه</option></select></label>
+        <label class="swatch"><span>متن</span><input type="color" id="ccol" value="#ffffff"></label><label class="swatch"><span>کادر</span><input type="color" id="cbg" value="#7c3aed"></label></div>
+      <div class="row3"><label>جای عنوان <input type="range" id="cy" min="0.15" max="0.85" step="0.01" value="0.5"></label><label>اندازه <input type="range" id="csize" min="0.15" max="0.6" step="0.01" value="0.32"></label></div>
+      <button type="button" class="btn sm pr" id="coverGo">ساخت کاور از همین فریم</button>
+      <div id="cout" hidden class="cout"><img id="cimg" alt="کاور ساخته‌شده"><button type="button" class="btn sm" id="cdl">دانلود کاور</button>
+        <p class="help">با «استفاده در زمان‌بندی» کاور هم همراه ویدیو منتقل می‌شود.</p></div>
     </section>
   </div>
 

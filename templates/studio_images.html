@@ -1,17 +1,70 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% load static %}
 {% block title %}عکس‌ساز{% endblock %}
 {% block content %}
 <div class="top"><div><h1>استودیو</h1></div></div>
 {% include "_studio_nav.html" %}
-{% if not connected %}<p class="g pad notice" role="status">فعال نمی‌باشد</p>{% endif %}
-<form class="g pad aiform" id="img" action="{% url 'studio_ai_image' %}" data-csrf="{{ csrf_token }}"><fieldset {% if not connected %}disabled{% endif %}>
-  <h3>ساخت عکس با هوش مصنوعی</h3>
-  <div class="field"><label for="pr">توضیح بنویسید</label><textarea id="pr" rows="5" maxlength="1000" placeholder="مثلاً: پوستر فروش ویژه شب یلدا با رنگ‌های بنفش و طلایی" {% if not connected %}disabled{% endif %}></textarea></div>
+<p class="help" id="imsg2" hidden role="status"></p>
+<div class="ed im" id="imaker">
+  <div class="ed-stage">
+    <div class="ed-view"><div id="canvas" class="icanvas" aria-label="بوم طراحی"></div></div>
+    <div class="ed-bar"><span class="seg" role="radiogroup" aria-label="اندازه">
+      <label><input type="radio" name="isize" value="1:1"><span>۱:۱ پست</span></label>
+      <label><input type="radio" name="isize" value="4:5" checked><span>۴:۵ پست</span></label>
+      <label><input type="radio" name="isize" value="9:16"><span>۹:۱۶ استوری</span></label></span>
+      <span class="row3"><button type="button" class="btn sm" id="undo" disabled aria-label="برگرداندن">↶ برگرداندن</button><button type="button" class="btn sm" id="redo" disabled aria-label="دوباره">↷ دوباره</button></span></div>
+    <div class="g pad ed-act"><button type="button" class="btn pr" id="exUse" data-next="{% url 'post_new' %}?kind=post&amp;from=studio">استفاده در زمان‌بندی</button>
+      <button type="button" class="btn" id="exJpg">دانلود JPG</button><button type="button" class="btn" id="exPng">دانلود PNG</button>
+      <button type="button" class="btn ghost danger" id="clearAll">پاک‌کردن همه</button></div>
+  </div>
+  <div class="ed-side">
+    <section class="g pad"><h3>قالب‌های آماده</h3><div id="tpls" class="tpls"></div>
+      <p class="help">طرح شما خودکار در همین مرورگر ذخیره می‌شود.</p></section>
+    <section class="g pad"><h3>افزودن</h3>
+      <div class="subtools"><button type="button" class="btn sm pr" id="addTitle">+ عنوان</button><button type="button" class="btn sm" id="addText">+ متن</button><button type="button" class="btn sm" id="addBadge">+ برچسب</button>
+        <button type="button" class="btn sm" id="addEmoji">+ استیکر</button><label class="btn sm" for="addImg">+ عکس یا لوگو</label><input type="file" id="addImg" accept="image/png,image/jpeg,image/webp" hidden></div>
+      <div id="emojis" class="emojis" hidden></div>
+      <div class="subtools"><button type="button" class="btn sm" id="addRect">▭ مستطیل</button><button type="button" class="btn sm" id="addCircle">◯ دایره</button><button type="button" class="btn sm" id="addStar">✸ ستاره</button></div>
+    </section>
+    <section class="g pad"><h3>ویژگی‌های انتخاب‌شده</h3>
+      <p class="help" id="noSel">روی یک متن، شکل یا عکس در بوم بزنید. برای جابه‌جایی بکشید و با گوشه‌ها اندازه و چرخش را عوض کنید.</p>
+      <div id="props" hidden>
+        <div class="field" data-for="text"><label for="ptext">متن</label><textarea id="ptext" rows="3" dir="auto"></textarea></div>
+        <div class="row3" data-for="text emoji"><label>اندازه <input type="range" id="psize" min="20" max="320" step="2"></label></div>
+        <div class="row3" data-for="text"><label>وزن <select id="pweight"><option value="400">معمولی</option><option value="700">پررنگ</option><option value="800">خیلی پررنگ</option><option value="900">سیاه</option></select></label>
+          <label>چینش <select id="palign"><option value="center">وسط</option><option value="right">راست</option><option value="left">چپ</option></select></label></div>
+        <div class="row3" data-for="text"><label>سبک <select id="pstyle"><option value="plain">ساده</option><option value="shadow">سایه</option><option value="outline">دورخط</option><option value="box">کادر رنگی</option></select></label>
+          <label class="swatch"><span>متن</span><input type="color" id="pcolor"></label><label class="swatch"><span>کادر</span><input type="color" id="pbg"></label></div>
+        <div class="row3" data-for="rect circle star"><label class="swatch"><span>رنگ</span><input type="color" id="pfill"></label></div>
+        <div class="row3" data-for="rect image"><label>گردی گوشه <input type="range" id="pradius" min="0" max="200" step="2"></label></div>
+        <div class="row3" data-for="text emoji rect circle star image"><label>شفافیت <input type="range" id="popacity" min="0.1" max="1" step="0.05"></label></div>
+        <div class="subtools" data-for="text emoji rect circle star image"><button type="button" class="btn sm" id="pup">جلوتر</button><button type="button" class="btn sm" id="pdown">عقب‌تر</button><button type="button" class="btn sm" id="pdup">کپی</button><button type="button" class="btn sm ghost danger" id="pdel">حذف</button></div>
+      </div>
+    </section>
+    <section class="g pad"><h3>پس‌زمینه</h3>
+      <span class="seg" role="radiogroup" aria-label="نوع پس‌زمینه"><label><input type="radio" name="bgk" value="solid"><span>تک‌رنگ</span></label><label><input type="radio" name="bgk" value="grad"><span>گرادیان</span></label><label><input type="radio" name="bgk" value="photo"><span>عکس</span></label></span>
+      <div class="row3"><label class="swatch"><span>رنگ</span><input type="color" id="bgc1"></label><label class="swatch" id="c2Row"><span>رنگ دوم</span><input type="color" id="bgc2"></label></div>
+      <div class="row3" id="gradRow"><label>زاویه <input type="range" id="bgang" min="0" max="360" step="5"></label></div>
+      <div id="photoRow" hidden><label class="btn sm" for="bgPhoto">عوض کردن عکس</label><input type="file" id="bgPhoto" accept="image/png,image/jpeg,image/webp" hidden>
+        <div class="row3"><label>روشنایی <input type="range" id="bgb" min="-0.5" max="0.5" step="0.02"></label><label>کنتراست <input type="range" id="bgcn" min="-50" max="50" step="1"></label></div>
+        <div class="row3"><label>اشباع <input type="range" id="bgs" min="-1" max="1" step="0.05"></label><label>تاری <input type="range" id="bgblur" min="0" max="40" step="1"></label></div>
+        <div class="row3"><label>تیرگی برای خوانایی متن <input type="range" id="bgdim" min="0" max="0.7" step="0.05"></label></div></div>
+    </section>
+  </div>
+</div>
+
+<details class="g pad aiwrap"{% if connected %} open{% endif %}><summary><h3>ساخت عکس با هوش مصنوعی</h3></summary>
+{% if not connected %}<p class="notice" role="status">فعال نمی‌باشد</p>{% endif %}
+<form class="aiform" id="img" action="{% url 'studio_ai_image' %}" data-csrf="{{ csrf_token }}"><fieldset {% if not connected %}disabled{% endif %}>
+  <div class="field"><label for="pr">توضیح بنویسید</label><textarea id="pr" rows="4" maxlength="1000" placeholder="مثلاً: پس‌زمینهٔ شب یلدا با انار و رنگ‌های گرم، بدون متن" {% if not connected %}disabled{% endif %}></textarea></div>
 <div class="field"><label>نسبت</label><span class="seg" role="radiogroup" aria-label="نسبت"><label><input type="radio" name="ar" value="1:1" {% if not connected %}disabled{% endif %}><span>۱:۱</span></label><label><input type="radio" name="ar" value="4:5" checked {% if not connected %}disabled{% endif %}><span>۴:۵</span></label><label><input type="radio" name="ar" value="9:16" {% if not connected %}disabled{% endif %}><span>۹:۱۶</span></label></span></div>
   <button class="btn pr" {% if not connected %}disabled{% endif %}>ساخت</button>
 </fieldset></form>
-{% if connected %}<p class="help" id="imsg" role="status"></p><div class="g pad" id="iout" hidden><img id="ipic" alt="عکس ساخته‌شده" style="max-width:100%;border-radius:12px"><div class="actions"><a class="btn pr" id="idl" download="studio.png">دانلود</a></div></div>
+{% if connected %}<p class="help" id="imsg" role="status"></p><div id="iout" hidden><img id="ipic" alt="عکس ساخته‌شده" style="max-width:100%;border-radius:12px"><div class="actions"><button type="button" class="btn pr" id="iuse">پس‌زمینهٔ ادیتور شود</button><a class="btn" id="idl" download="studio.png">دانلود</a></div></div>
 <script>(function(){var f=document.getElementById("img");f.onsubmit=function(e){e.preventDefault();var b=f.querySelector("button"),m=document.getElementById("imsg"),q=document.getElementById("pr").value.trim();if(!q)return;b.disabled=true;m.textContent="در حال ساخت…";
 fetch(f.action,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-CSRFToken":f.dataset.csrf},body:JSON.stringify({prompt:q,ar:(f.querySelector("[name=ar]:checked")||{}).value})}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error);return j})})
-.then(function(j){document.getElementById("ipic").src=j.src;document.getElementById("idl").href=j.src;document.getElementById("iout").hidden=false;m.textContent=""}).catch(function(x){m.textContent=x.message||"ناموفق بود"}).finally(function(){b.disabled=false})}})()</script>{% endif %}
+.then(function(j){document.getElementById("ipic").src=j.src;document.getElementById("idl").href=j.src;document.getElementById("iout").hidden=false;m.textContent=""}).catch(function(x){m.textContent=x.message||"ناموفق بود"}).finally(function(){b.disabled=false})};
+document.getElementById("iuse").onclick=function(){window.studioUseImage&&window.studioUseImage(document.getElementById("ipic").src)}})()</script>{% endif %}
+</details>
+<script src="{% static 'js/studio-handoff.js' %}"></script>
+<script type="module" src="{% static 'js/studio/images.js' %}"></script>
 {% endblock %}
