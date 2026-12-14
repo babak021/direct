@@ -3,6 +3,16 @@
 All notable changes to Direct Panel. Versions follow [Semantic Versioning](https://semver.org): `MAJOR.MINOR.PATCH`.
 Only signed tags `vX.Y.Z` are releases; installs and the in-panel updater never install anything else.
 
+## [5.8.0] - 2026-12-14
+Studio AI: real image and video generation through the server's own gateway (e.g. 9router).
+### Added
+- Separate image and video model per install (Studio → عکس‌ساز / ویدیوساز → "مدل", superuser only; or `manage.py configure --studio-image-model ... --studio-video-model ...`). A chat combo such as "Free" cannot draw, so these tabs no longer depend on it.
+- AI video maker works: prompt, 9:16 / 1:1 / 16:9, 5-10 s, optional start image. The clip is made in the background (1-10 min, the page can be closed), then opens in the video editor, goes to the schedule form, or downloads. Max 5 clips a day; a billed creation is never retried; files are kept 24 h and served only to logged-in users.
+- Gateways that answer with a job id are polled; inline (data URL), https and base64 answers are all accepted.
+### Fixed
+- An image answer is accepted only if it is really an image (PNG/JPEG/WebP). Before, a provider returning an HTML error page "succeeded" with a broken image.
+- Image and clip URLs from the gateway are downloaded only from public addresses (same guard as the news fetcher), with size limits.
+
 ## [5.7.0] - 2026-12-14
 Studio: a richer video editor and a real image maker. Everything still runs in the user's browser; nothing is uploaded until they publish.
 ### Video editor

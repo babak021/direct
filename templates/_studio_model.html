@@ -1,0 +1,7 @@
+{% if request.user.is_superuser %}<details class="g pad mset"{% if not media_model %} open{% endif %}><summary><b>مدل {{ mkind }}</b> <small>{% if media_model %}<bdi dir="ltr">{{ media_model }}</bdi>{% else %}تنظیم نشده{% endif %}</small></summary>
+{% if gateway %}<form method="post" class="row3">{% csrf_token %}<input type="hidden" name="act" value="model">
+  <label class="grow">نام مدل در سرویس هوش مصنوعی <input name="model" dir="ltr" maxlength="120" value="{{ media_model }}" placeholder="{{ mhint }}"></label>
+  <button class="btn sm pr">ذخیره</button></form>
+<p class="help">همان سرویسی که برای ادیتور تنظیم شده (مثلاً 9router) استفاده می‌شود. اول حساب سازنده را در آن سرویس وصل کنید، بعد نام مدل را اینجا بنویسید. خالی = خاموش.</p>
+{% else %}<p class="help">اول آدرس سرویس هوش مصنوعی استودیو تنظیم شود (<code dir="ltr">direct-panel</code> ← تنظیم مدل).</p>{% endif %}
+</details>{% endif %}

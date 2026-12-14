@@ -12,7 +12,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
 from django.db.models import Q
-from django.http import HttpResponse, JsonResponse
+from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
 from django.views.decorators.cache import never_cache
 from django.urls import reverse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -893,9 +893,20 @@ STUDIO_TABS = [("editor", "ادیتور ویدیو", "/studio/"), ("images", "ع
 
 def _studio(request, tpl, section):
     from core import studio_ai
+    kind = {"images": "image", "videos": "video"}.get(section)
+    if kind and request.method == "POST" and request.POST.get("act") == "model":
+        if not request.user.is_superuser:
+            return HttpResponseForbidden()
+        if not studio_ai.cfg():
+            messages.error(request, "اول مدل استودیو (آدرس سرویس) تنظیم شود")
+        else:
+            n = studio_ai.set_media_model(kind, request.POST.get("model", ""))
+            messages.success(request, f"مدل ذخیره شد: {n}" if n else "مدل حذف شد")
+        return redirect(request.path)
     caps = studio_ai.caps()
     on = {"editor": caps["edit"], "images": caps["image"], "videos": caps["video"]}[section]
-    return render(request, tpl, {"stabs": STUDIO_TABS, "section": section, "connected": on, "ai_edit": caps["edit"]})
+    return render(request, tpl, {"stabs": STUDIO_TABS, "section": section, "connected": on, "ai_edit": caps["edit"],
+                                 "gateway": bool(studio_ai.cfg()), "media_model": studio_ai.media_model(kind) if kind else ""})
 
 
 def _ai_json(request):
@@ -949,6 +960,58 @@ def studio_ai_image(request):
         return JsonResponse({"error": str(e)}, status=503)
     except Exception:  # noqa: BLE001
         return JsonResponse({"error": "ساخت عکس ناموفق بود؛ دوباره امتحان کنید"}, status=502)
+
+
+@login_required
+def studio_ai_video(request):
+    from core import studio_ai
+    if request.method != "POST":
+        return JsonResponse({"error": "POST"}, status=405)
+    prompt = request.POST.get("prompt", "").replace("\x00", "").strip()[:1000]
+    ar = request.POST.get("ar") if request.POST.get("ar") in ("9:16", "1:1", "16:9") else "9:16"
+    try:
+        seconds = min(10, max(4, int(request.POST.get("seconds", 8))))
+    except ValueError:
+        seconds = 8
+    if not prompt:
+        return JsonResponse({"error": "توضیح را بنویسید"}, status=400)
+    img = ""
+    f = request.FILES.get("image")
+    if f:
+        if f.size > 5 * 1024 * 1024:
+            return JsonResponse({"error": "عکس شروع حداکثر ۵ مگابایت"}, status=400)
+        raw = f.read()
+        mime = studio_ai.sniff_image(raw[:16])
+        if not mime:
+            return JsonResponse({"error": "عکس شروع باید jpg، png یا webp باشد"}, status=400)
+        import base64
+        img = f"data:{mime};base64," + base64.b64encode(raw).decode()
+    try:
+        studio_ai.spend("video")
+        return JsonResponse({"id": studio_ai.video_start(prompt, ar, seconds, img)})
+    except studio_ai.NotReady as e:
+        return JsonResponse({"error": str(e)}, status=429 if "سقف" in str(e) else 503)
+
+
+@login_required
+def studio_ai_video_state(request, vid):
+    from core import studio_ai
+    st = studio_ai.video_state(vid)
+    if st == "running":
+        return JsonResponse({"state": "running"})
+    if st[0] == "done":
+        return JsonResponse({"state": "done", "src": reverse("studio_ai_video_file", args=[vid])})
+    return JsonResponse({"state": "failed", "error": st[1]})
+
+
+@login_required
+def studio_ai_video_file(request, vid):
+    from core import studio_ai
+    from django.http import FileResponse, Http404
+    st = studio_ai.video_state(vid)
+    if not (isinstance(st, tuple) and st[0] == "done"):
+        raise Http404
+    return FileResponse(open(st[1], "rb"), content_type="video/mp4", filename="studio-ai.mp4")
 
 
 @login_required

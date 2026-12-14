@@ -53,6 +53,7 @@
 </div>
 
 <details class="g pad aiwrap"{% if connected %} open{% endif %}><summary><h3>ساخت عکس با هوش مصنوعی</h3></summary>
+{% with mkind="عکس" mhint="gemini/gemini-3.1-flash-image" %}{% include "_studio_model.html" %}{% endwith %}
 {% if not connected %}<p class="notice" role="status">فعال نمی‌باشد</p>{% endif %}
 <form class="aiform" id="img" action="{% url 'studio_ai_image' %}" data-csrf="{{ csrf_token }}"><fieldset {% if not connected %}disabled{% endif %}>
   <div class="field"><label for="pr">توضیح بنویسید</label><textarea id="pr" rows="4" maxlength="1000" placeholder="مثلاً: پس‌زمینهٔ شب یلدا با انار و رنگ‌های گرم، بدون متن" {% if not connected %}disabled{% endif %}></textarea></div>
@@ -62,7 +63,7 @@
 {% if connected %}<p class="help" id="imsg" role="status"></p><div id="iout" hidden><img id="ipic" alt="عکس ساخته‌شده" style="max-width:100%;border-radius:12px"><div class="actions"><button type="button" class="btn pr" id="iuse">پس‌زمینهٔ ادیتور شود</button><a class="btn" id="idl" download="studio.png">دانلود</a></div></div>
 <script>(function(){var f=document.getElementById("img");f.onsubmit=function(e){e.preventDefault();var b=f.querySelector("button"),m=document.getElementById("imsg"),q=document.getElementById("pr").value.trim();if(!q)return;b.disabled=true;m.textContent="در حال ساخت…";
 fetch(f.action,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-CSRFToken":f.dataset.csrf},body:JSON.stringify({prompt:q,ar:(f.querySelector("[name=ar]:checked")||{}).value})}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error);return j})})
-.then(function(j){document.getElementById("ipic").src=j.src;document.getElementById("idl").href=j.src;document.getElementById("iout").hidden=false;m.textContent=""}).catch(function(x){m.textContent=x.message||"ناموفق بود"}).finally(function(){b.disabled=false})};
+.then(function(j){document.getElementById("ipic").src=j.src;document.getElementById("idl").download="studio."+(j.src.split(";")[0].split("/")[1]||"png");document.getElementById("idl").href=j.src;document.getElementById("iout").hidden=false;m.textContent=""}).catch(function(x){m.textContent=x.message||"ناموفق بود"}).finally(function(){b.disabled=false})};
 document.getElementById("iuse").onclick=function(){window.studioUseImage&&window.studioUseImage(document.getElementById("ipic").src)}})()</script>{% endif %}
 </details>
 <script src="{% static 'js/studio-handoff.js' %}"></script>

@@ -394,4 +394,7 @@ pick.onchange = async () => { for (const f of [...pick.files]) await addClip(f);
 drop.addEventListener('drop', async (e) => { for (const f of [...e.dataTransfer.files]) await addClip(f); });
 $('#again').onclick = () => { vid.pause(); location.reload(); };
 renderSubs(); renderLayers();
+if (new URLSearchParams(location.search).get('from') === 'ai' && window.StudioHandoff) {
+  window.StudioHandoff.take().then((b) => b && addClip(new File([b], 'ai-video.mp4', { type: 'video/mp4' }))).catch(() => {});
+}
 window.__studio = st;   // e2e tests read state here
