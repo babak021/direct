@@ -1,11 +1,11 @@
-"""Studio AI: the server's own model (OpenAI-compatible, e.g. a 9router combo). Settings: studio_ai_url / studio_ai_model / studio_ai_key[encrypted].
-Image and video use their own model names on the SAME gateway (studio_image_model / studio_video_model), because a chat combo
-like "Free" cannot draw. The model never runs code: for the editor it returns a JSON list of edit operations validated here."""
-import base64
+"""Studio AI.
+- Editor assistant: the server's own model (OpenAI-compatible, e.g. a 9router combo); studio_ai_url / studio_ai_model / studio_ai_key[encrypted].
+  The model never runs code: it returns a JSON list of edit operations validated here.
+- Image / video: made by the server's Hermes agent with whatever models ITS combo has. The panel only keeps a queue; Hermes polls it
+  through `direct-panel studio ...` (manage.py studio), makes the file and hands it back. The panel never calls Hermes and holds no key."""
 import json
 import os
 import re
-import threading
 import time
 import uuid
 import requests
@@ -38,38 +38,23 @@ def cfg():
     return llm.cfg("studio_ai_")
 
 
-def media_model(kind):
-    """Model name for 'image' / 'video' on the studio gateway: the dedicated setting, else the studio model itself."""
-    from core.models import Setting
-    return (Setting.get(f"studio_{kind}_model") or "").strip()
-
-
-def set_media_model(kind, name):
-    from core.models import Setting
-    name = re.sub(r"[^\w./:@+-]", "", str(name or ""))[:120]
-    Setting.put(f"studio_{kind}_model", name)
-    cache.delete("studio_caps")
-    return name
-
-
 def caps():
-    """{'edit','image','video'} -> bool. A dedicated image/video model turns that tab on; otherwise the gateway's model list decides (cached 10 min)."""
-    c = cfg()
-    if not c:
-        return {"edit": False, "image": False, "video": False}
-    got = cache.get("studio_caps")
-    if got is None:
-        got = {"edit": True, "image": bool(media_model("image")), "video": bool(media_model("video"))}
-        try:
-            r = requests.get(f"{c[0]}/models", headers=_h(c[2]), timeout=10)
-            for m in r.json().get("data", []):
-                if m.get("id") == c[1]:
-                    k = m.get("capabilities") or {}
-                    got = {"edit": True, "image": got["image"] or bool(k.get("imageOutput")), "video": got["video"] or bool(k.get("videoOutput"))}
-        except (requests.RequestException, ValueError, AttributeError):
-            pass
-        cache.set("studio_caps", got, 600)
-    return got
+    """{'edit','image','video'} -> bool. edit: the studio gateway is set. image/video: Hermes declared it AND polled in the last 5 min."""
+    from core.models import Setting
+    try:
+        h = json.loads(Setting.get("studio_hermes_caps") or "{}")
+    except ValueError:
+        h = {}
+    alive = hermes_alive()
+    return {"edit": bool(cfg()), "image": alive and bool(h.get("image")), "video": alive and bool(h.get("video"))}
+
+
+def hermes_alive():
+    return cache.get("studio_hermes_seen") is not None
+
+
+def hermes_seen():
+    cache.set("studio_hermes_seen", int(time.time()), 300)
 
 
 def _h(key):
@@ -164,12 +149,13 @@ def edit(prompt, clips):
 
 IMG_MAX = 20 * 1024 * 1024
 VID_MAX = 200 * 1024 * 1024
-MAGIC = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"RIFF", "image/webp"))
+MAGIC = ((b"\x89PNG\r\n\x1a\n", "image/png", "png"), (b"\xff\xd8\xff", "image/jpeg", "jpg"), (b"RIFF", "image/webp", "webp"))
+KINDS = ("image", "video")
 
 
 def sniff_image(b):
-    """Real image bytes -> mime, else None (a gateway can answer 200 with an HTML error page inside b64_json)."""
-    for m, mime in MAGIC:
+    """Real image bytes -> mime, else None (an HTML error page is not an image)."""
+    for m, mime, _ in MAGIC:
         if b.startswith(m) and (mime != "image/webp" or b[8:12] == b"WEBP"):
             return mime
     return None
@@ -179,159 +165,129 @@ def is_mp4(b):
     return len(b) > 12 and b[4:8] == b"ftyp"
 
 
-def _b64(s):
-    s = re.sub(r"^data:[^,]*,", "", s.strip())
-    return base64.b64decode(s + "=" * (-len(s) % 4))
+# ---------- queue: MEDIA_ROOT/studio_ai/<id>.req (waiting) -> .run (Hermes took it) -> .png|.jpg|.webp|.mp4 or .err ----------
+QDIR = "studio_ai"
+WAIT = 15 * 60    # nobody took it: Hermes is down
+RUN = 30 * 60     # taken but never finished
+KEEP = 24 * 3600
+EXTS = ("png", "jpg", "webp", "mp4")
 
 
-def _get(url, cap):
-    from insights.news import fetch_bytes
-    return fetch_bytes(url, cap=cap, timeout=120)[0]
+def _dir():
+    d = os.path.join(settings.MEDIA_ROOT, QDIR)
+    os.makedirs(d, exist_ok=True)
+    return d
 
 
-def image(prompt, size):
-    c = cfg()
-    if not c or not caps()["image"]:
-        raise NotReady("مدل متصل ساخت عکس را پشتیبانی نمی‌کند")
-    r = requests.post(f"{c[0]}/images/generations", headers=_h(c[2]), timeout=240,
-                      json={"model": media_model("image") or c[1], "prompt": prompt[:1000], "n": 1, "size": size, "response_format": "b64_json"})
-    r.raise_for_status()
-    d = (r.json().get("data") or [{}])[0]
-    try:
-        raw = _b64(d["b64_json"]) if d.get("b64_json") else _get(d.get("url") or "", IMG_MAX) if str(d.get("url") or "").startswith("https://") else b""
-    except (ValueError, requests.RequestException):
-        raw = b""
-    mime = sniff_image(raw[:16]) if 0 < len(raw) <= IMG_MAX else None
-    if not mime:
-        raise NotReady("سرویس به جای عکس جواب نامعتبر داد؛ مدل یا حساب سرویس را بررسی کنید")
-    return f"data:{mime};base64," + base64.b64encode(raw).decode()
+def _p(jid, ext):
+    return os.path.join(_dir(), f"{jid}.{ext}")
 
 
-# ---------- video: slow (1-10 min) and billed per clip ----------
-# The worker starts ONE background thread per clip (never blocks the reply loop, never retries a billed creation).
-# State lives in files under MEDIA_ROOT/studio_ai/: <id>.run (json), <id>.mp4 or <id>.err. Files older than 24 h are removed.
-VDIR = "studio_ai"
-STALE = 25 * 60   # a .run older than this (worker restarted mid-clip) is reported as failed
+def valid_id(jid):
+    return bool(re.fullmatch(r"[0-9a-f]{32}", jid or ""))
 
 
-def _vpath(vid, ext):
-    return os.path.join(settings.MEDIA_ROOT, VDIR, f"{vid}.{ext}")
-
-
-def video_start(prompt, ar, seconds, image_data):
-    from jobs.models import enqueue
-    if not caps()["video"]:
-        raise NotReady("مدل ساخت ویدیو تنظیم نشده است")
-    os.makedirs(os.path.join(settings.MEDIA_ROOT, VDIR), exist_ok=True)
+def submit(kind, prompt, ar, seconds=8, image=""):
+    """Queue one request for Hermes; returns its id."""
+    if kind not in KINDS or not caps()[kind]:
+        raise NotReady("هرمس این سرور فعلاً ساخت " + ("عکس" if kind == "image" else "ویدیو") + " را پشتیبانی نمی‌کند یا در دسترس نیست")
     prune()
-    vid = uuid.uuid4().hex
-    with open(_vpath(vid, "run"), "w") as f:
-        json.dump({"t": time.time()}, f)
-    enqueue("studio_video", {"id": vid, "prompt": prompt, "ar": ar, "seconds": seconds, "image": image_data})
-    return vid
+    jid = uuid.uuid4().hex
+    tmp = _p(jid, "tmp")
+    with open(tmp, "w") as f:
+        json.dump({"id": jid, "kind": kind, "prompt": prompt, "ar": ar, "seconds": seconds, "image": image, "t": int(time.time())}, f, ensure_ascii=False)
+    os.replace(tmp, _p(jid, "req"))
+    return jid
 
 
-def video_state(vid):
-    """'running' | ('done', path) | ('failed', message)."""
-    if not re.fullmatch(r"[0-9a-f]{32}", vid or ""):
+def state(jid):
+    """'waiting' | 'running' | ('done', path, mime) | ('failed', message)."""
+    if not valid_id(jid):
         return ("failed", "شناسه نامعتبر است")
-    if os.path.exists(_vpath(vid, "mp4")):
-        return ("done", _vpath(vid, "mp4"))
-    if os.path.exists(_vpath(vid, "err")):
-        with open(_vpath(vid, "err")) as f:
+    for ext in EXTS:
+        if os.path.exists(_p(jid, ext)):
+            return ("done", _p(jid, ext), "video/mp4" if ext == "mp4" else "image/" + ("jpeg" if ext == "jpg" else ext))
+    if os.path.exists(_p(jid, "err")):
+        with open(_p(jid, "err")) as f:
             return ("failed", f.read()[:300])
-    try:
-        if time.time() - os.path.getmtime(_vpath(vid, "run")) < STALE:
-            return "running"
-    except OSError:
-        return ("failed", "این ویدیو پیدا نشد")
-    return ("failed", "ساخت ویدیو بیش از حد طول کشید")
+    now = time.time()
+    for ext, limit, word, msg in (("req", WAIT, "waiting", "هرمس به این درخواست رسیدگی نکرد؛ کمی بعد دوباره امتحان کنید"),
+                                  ("run", RUN, "running", "ساخت بیش از حد طول کشید")):
+        try:
+            age = now - os.path.getmtime(_p(jid, ext))
+        except OSError:
+            continue
+        return word if age < limit else ("failed", msg)
+    return ("failed", "این درخواست پیدا نشد")
 
 
-def prune(age=86400):
-    d = os.path.join(settings.MEDIA_ROOT, VDIR)
-    for n in os.listdir(d) if os.path.isdir(d) else []:
+def pending():
+    """Ids still waiting, oldest first (Hermes' cheap monitor command)."""
+    d = _dir()
+    rows = []
+    for n in os.listdir(d):
+        if n.endswith(".req") and valid_id(n[:-4]):
+            try:
+                rows.append((os.path.getmtime(os.path.join(d, n)), n[:-4]))
+            except OSError:
+                pass
+    return [j for t, j in sorted(rows) if time.time() - t < WAIT]
+
+
+def take():
+    """Oldest waiting request, moved to .run atomically (two pollers never get the same one). None when empty."""
+    for jid in pending():
+        try:
+            os.replace(_p(jid, "req"), _p(jid, "run"))
+        except OSError:
+            continue
+        os.utime(_p(jid, "run"))
+        with open(_p(jid, "run")) as f:
+            return json.load(f)
+    return None
+
+
+def finish(jid, data):
+    """Hermes hands the file back. Validated against the request kind; returns the stored mime."""
+    if not valid_id(jid) or state(jid) not in ("running", "waiting"):
+        raise ValueError("این درخواست در حال ساخت نیست")
+    with open(_p(jid, "run") if os.path.exists(_p(jid, "run")) else _p(jid, "req")) as f:
+        kind = json.load(f)["kind"]
+    if kind == "video":
+        if not (is_mp4(data[:16]) and len(data) <= VID_MAX):
+            raise ValueError("فایل ویدیو باید mp4 و حداکثر ۲۰۰ مگابایت باشد")
+        ext = "mp4"
+    else:
+        mime = sniff_image(data[:16]) if len(data) <= IMG_MAX else None
+        if not mime:
+            raise ValueError("فایل عکس باید png، jpg یا webp و حداکثر ۲۰ مگابایت باشد")
+        ext = next(e for _, m, e in MAGIC if m == mime)
+    tmp = _p(jid, "part")
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, _p(jid, ext))
+    for x in ("run", "req"):
+        try:
+            os.unlink(_p(jid, x))
+        except OSError:
+            pass
+    return ext
+
+
+def fail(jid, message):
+    if not valid_id(jid) or state(jid) not in ("running", "waiting"):
+        raise ValueError("این درخواست در حال ساخت نیست")
+    msg = re.sub(r"\s+", " ", str(message or "")).strip()[:200] or "ساخت ناموفق بود"
+    with open(_p(jid, "err"), "w") as f:
+        f.write(msg)
+
+
+def prune(age=KEEP):
+    d = _dir()
+    for n in os.listdir(d):
         p = os.path.join(d, n)
         try:
             if time.time() - os.path.getmtime(p) > age:
                 os.unlink(p)
         except OSError:
             pass
-
-
-def _video_url(j):
-    """The finished clip in any of the shapes gateways return: {video:{url}}, {data:[{url|b64_json}]}, {url}, {output:[url]}."""
-    v = j.get("video") if isinstance(j.get("video"), dict) else {}
-    d = (j.get("data") or [{}])[0] if isinstance(j.get("data"), list) and j.get("data") else {}
-    for x in (v.get("url"), d.get("url"), d.get("b64_json"), j.get("url"), (j.get("output") or [None])[0] if isinstance(j.get("output"), list) else None):
-        if isinstance(x, str) and x:
-            return x
-    return None
-
-
-def _video_bytes(x):
-    if x.startswith("data:"):
-        return _b64(x)
-    if x.startswith("https://"):
-        return _get(x, VID_MAX)
-    if len(x) > 1000:     # bare base64
-        return _b64(x)
-    raise ValueError("no clip in the answer")
-
-
-def _video_run(p, c, model):
-    """Runs in a plain thread: no database access here (cfg and model are read by the caller)."""
-    vid = p["id"]
-    try:
-        w, h = {"9:16": (720, 1280), "1:1": (960, 960), "16:9": (1280, 720)}.get(p.get("ar"), (720, 1280))
-        body = {"model": model, "prompt": p["prompt"], "seconds": p.get("seconds", 8), "duration": p.get("seconds", 8),
-                "size": f"{w}x{h}", "aspect_ratio": p.get("ar", "9:16")}
-        if p.get("image"):
-            body["image"] = p["image"]
-        r = requests.post(f"{c[0]}/videos/generations", headers=_h(c[2]), json=body, timeout=900)
-        if r.status_code >= 400:
-            raise RuntimeError(f"HTTP {r.status_code}")
-        if is_mp4(r.content[:16]):
-            raw = r.content
-        else:
-            j = r.json()
-            rid = j.get("id") or j.get("request_id")
-            for _ in range(90):       # async upstream job: poll for up to ~22 minutes
-                u = _video_url(j)
-                if u or str(j.get("status", "")).lower() in ("failed", "error", "cancelled", "expired") or not rid:
-                    break
-                time.sleep(15)
-                os.utime(_vpath(vid, "run"))
-                j = requests.get(f"{c[0]}/videos/{rid}", headers=_h(c[2]), timeout=60).json()
-            u = _video_url(j)
-            if not u:
-                raise RuntimeError("no clip: " + str(j.get("status") or j.get("error") or "")[:80])
-            raw = _video_bytes(u)
-        if not (is_mp4(raw[:16]) and len(raw) <= VID_MAX):
-            raise RuntimeError("answer was not an mp4")
-        tmp = _vpath(vid, "part")
-        with open(tmp, "wb") as f:
-            f.write(raw)
-        os.replace(tmp, _vpath(vid, "mp4"))
-    except Exception as e:  # noqa: BLE001 - every failure becomes a readable state; a billed creation is never retried
-        import logging
-        logging.getLogger(__name__).warning("studio video %s failed: %s", vid, str(e)[:200])
-        with open(_vpath(vid, "err"), "w") as f:
-            f.write("ساخت ویدیو ناموفق بود؛ مدل ویدیو یا اعتبار حساب سرویس را بررسی کنید")
-
-
-def video_job(p):
-    c, model = cfg(), media_model("video")
-    if not c or not model:
-        with open(_vpath(p["id"], "err"), "w") as f:
-            f.write("مدل ساخت ویدیو تنظیم نشده است")
-        return
-    threading.Thread(target=_video_run, args=(p, c, model), daemon=True, name=f"studio-video-{p['id'][:8]}").start()
-
-
-def _register():
-    from jobs.worker import handler
-    handler("studio_video")(video_job)
-
-
-_register()

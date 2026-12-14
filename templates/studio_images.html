@@ -53,18 +53,19 @@
 </div>
 
 <details class="g pad aiwrap"{% if connected %} open{% endif %}><summary><h3>ساخت عکس با هوش مصنوعی</h3></summary>
-{% with mkind="عکس" mhint="gemini/gemini-3.1-flash-image" %}{% include "_studio_model.html" %}{% endwith %}
-{% if not connected %}<p class="notice" role="status">فعال نمی‌باشد</p>{% endif %}
-<form class="aiform" id="img" action="{% url 'studio_ai_image' %}" data-csrf="{{ csrf_token }}"><fieldset {% if not connected %}disabled{% endif %}>
-  <div class="field"><label for="pr">توضیح بنویسید</label><textarea id="pr" rows="4" maxlength="1000" placeholder="مثلاً: پس‌زمینهٔ شب یلدا با انار و رنگ‌های گرم، بدون متن" {% if not connected %}disabled{% endif %}></textarea></div>
-<div class="field"><label>نسبت</label><span class="seg" role="radiogroup" aria-label="نسبت"><label><input type="radio" name="ar" value="1:1" {% if not connected %}disabled{% endif %}><span>۱:۱</span></label><label><input type="radio" name="ar" value="4:5" checked {% if not connected %}disabled{% endif %}><span>۴:۵</span></label><label><input type="radio" name="ar" value="9:16" {% if not connected %}disabled{% endif %}><span>۹:۱۶</span></label></span></div>
+{% if not connected %}<p class="notice" role="status">فعال نمی‌باشد</p><p class="help">{% if hermes %}مدل‌های هرمس این سرور ساخت عکس را پشتیبانی نمی‌کنند.{% else %}هرمس این سرور به پنل وصل نیست.{% endif %}</p>{% endif %}
+<form class="aiform" id="img" action="{% url 'studio_ai_job' %}" data-state="{% url 'studio_ai_job_state' 'ID' %}">{% csrf_token %}<fieldset {% if not connected %}disabled{% endif %}>
+  <div class="field"><label for="pr">توضیح بنویسید</label><textarea id="pr" name="prompt" rows="4" maxlength="1000" placeholder="مثلاً: پس‌زمینهٔ شب یلدا با انار و رنگ‌های گرم، بدون متن" {% if not connected %}disabled{% endif %}></textarea></div>
+  <div class="field"><label>نسبت</label><span class="seg" role="radiogroup" aria-label="نسبت"><label><input type="radio" name="ar" value="1:1" {% if not connected %}disabled{% endif %}><span>۱:۱</span></label><label><input type="radio" name="ar" value="4:5" checked {% if not connected %}disabled{% endif %}><span>۴:۵</span></label><label><input type="radio" name="ar" value="9:16" {% if not connected %}disabled{% endif %}><span>۹:۱۶</span></label></span></div>
+  <div class="field"><label for="iref">عکس مرجع <small>(اختیاری؛ مثلاً عکس محصول برای تغییر پس‌زمینه، تا ۵ مگابایت)</small></label><input type="file" id="iref" name="image" accept="image/jpeg,image/png,image/webp" {% if not connected %}disabled{% endif %}></div>
   <button class="btn pr" {% if not connected %}disabled{% endif %}>ساخت</button>
+  <p class="help">عکس را هرمس همین سرور با مدل‌های خودش می‌سازد؛ حداکثر ۲۰ عکس در روز.</p>
 </fieldset></form>
-{% if connected %}<p class="help" id="imsg" role="status"></p><div id="iout" hidden><img id="ipic" alt="عکس ساخته‌شده" style="max-width:100%;border-radius:12px"><div class="actions"><button type="button" class="btn pr" id="iuse">پس‌زمینهٔ ادیتور شود</button><a class="btn" id="idl" download="studio.png">دانلود</a></div></div>
-<script>(function(){var f=document.getElementById("img");f.onsubmit=function(e){e.preventDefault();var b=f.querySelector("button"),m=document.getElementById("imsg"),q=document.getElementById("pr").value.trim();if(!q)return;b.disabled=true;m.textContent="در حال ساخت…";
-fetch(f.action,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-CSRFToken":f.dataset.csrf},body:JSON.stringify({prompt:q,ar:(f.querySelector("[name=ar]:checked")||{}).value})}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error);return j})})
-.then(function(j){document.getElementById("ipic").src=j.src;document.getElementById("idl").download="studio."+(j.src.split(";")[0].split("/")[1]||"png");document.getElementById("idl").href=j.src;document.getElementById("iout").hidden=false;m.textContent=""}).catch(function(x){m.textContent=x.message||"ناموفق بود"}).finally(function(){b.disabled=false})};
-document.getElementById("iuse").onclick=function(){window.studioUseImage&&window.studioUseImage(document.getElementById("ipic").src)}})()</script>{% endif %}
+{% if connected %}<p class="help" id="imsg" role="status"></p><progress id="ibar" hidden></progress><div id="iout" hidden><img id="ipic" alt="عکس ساخته‌شده" style="max-width:100%;max-height:70vh;border-radius:12px"><div class="actions"><button type="button" class="btn pr" id="iuse">پس‌زمینهٔ ادیتور شود</button><a class="btn" id="idl" download="studio-ai">دانلود</a></div></div>
+<script src="{% static 'js/studio-ai.js' %}"></script>
+<script>StudioAI(document.getElementById("img"),"image",{msg:function(t,b){document.getElementById("imsg").textContent=t;document.getElementById("ibar").hidden=!b},
+done:function(src){document.getElementById("ipic").src=src;document.getElementById("idl").href=src;document.getElementById("iout").hidden=false}});
+document.getElementById("iuse").onclick=function(){window.studioUseImage&&window.studioUseImage(document.getElementById("ipic").src)}</script>{% endif %}
 </details>
 <script src="{% static 'js/studio-handoff.js' %}"></script>
 <script type="module" src="{% static 'js/studio/images.js' %}"></script>

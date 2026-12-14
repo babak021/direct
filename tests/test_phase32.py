@@ -1,5 +1,5 @@
-"""Studio AI image/video (5.8.0): dedicated models on the studio gateway, real-image check, background video jobs."""
-import base64
+"""Studio AI images/videos via the server's Hermes (5.9.0): the panel keeps a queue, Hermes polls it through `manage.py studio`."""
+import io
 import json
 import os
 import tempfile
@@ -7,145 +7,121 @@ import time
 from unittest import mock
 from django.contrib.auth.models import User
 from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import CommandError, call_command
 from django.test import TestCase, override_settings
 from core import studio_ai
-from core.models import Setting
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 40
 MP4 = b"\0\0\0\x18ftypmp42" + b"\0" * 64
 HTML = b"<!DOCTYPE HTML PUBLIC><html><title>404 Not Found</title></html>"
 
 
-def resp(status=200, js=None, content=b""):
-    r = mock.Mock(status_code=status, content=content or json.dumps(js or {}).encode())
-    r.json.return_value = js or {}
-    r.raise_for_status = mock.Mock(side_effect=None if status < 400 else Exception(status))
-    return r
+def cmd(*a, stdin=b""):
+    out = io.StringIO()
+    with mock.patch("sys.stdin", io.TextIOWrapper(io.BytesIO(stdin))):
+        call_command("studio", *a, stdout=out)
+    return out.getvalue().strip()
 
 
 class Base(TestCase):
     def setUp(self):
         cache.clear()
-        self.tmp = tempfile.mkdtemp()
-        o = override_settings(MEDIA_ROOT=self.tmp)
+        o = override_settings(MEDIA_ROOT=tempfile.mkdtemp())
         o.enable()
         self.addCleanup(o.disable)
-        Setting.put("studio_ai_url", "http://gw:20128/v1")
-        Setting.put("studio_ai_model", "Free")
-        self.su = User.objects.create_superuser("su", password="Su-pass-12345!")
+        self.client.force_login(User.objects.create_user("u", password="U-pass-12345!"))
+
+    def ask(self, kind="image", **extra):
+        r = self.client.post("/studio/ai/job/", {"kind": kind, "prompt": "چای ایرانی", "ar": "9:16", **extra})
+        return r.status_code, r.json()
+
+    def st(self, jid):
+        return self.client.get(f"/studio/ai/job/{jid}/").json()
 
 
-class Images(Base):
-    def test_sniff_rejects_an_html_error_page(self):
-        self.assertEqual(studio_ai.sniff_image(PNG[:16]), "image/png")
-        self.assertEqual(studio_ai.sniff_image(b"\xff\xd8\xff\xe0" + b"\0" * 12), "image/jpeg")
-        self.assertIsNone(studio_ai.sniff_image(HTML[:16]))
-
-    def test_image_model_turns_the_tab_on_and_is_used(self):
+class Caps(Base):
+    def test_tabs_follow_what_hermes_reports_and_its_heartbeat(self):
+        self.assertEqual(studio_ai.caps()["image"], False)
+        self.assertIn("هرمس این سرور به پنل وصل نیست", self.client.get("/studio/images/").content.decode())
+        self.assertEqual(self.ask()[0], 503)
+        cmd("caps", "--image", "on", "--video", "off")
+        self.assertEqual((studio_ai.caps()["image"], studio_ai.caps()["video"]), (True, False))
+        self.assertNotIn("فعال نمی‌باشد", self.client.get("/studio/images/").content.decode())
+        self.assertIn("ساخت ویدیو را پشتیبانی نمی‌کنند", self.client.get("/studio/videos/").content.decode())
+        cache.delete("studio_hermes_seen")            # Hermes stopped polling
         self.assertFalse(studio_ai.caps()["image"])
-        studio_ai.set_media_model("image", "gemini/gemini-3.1-flash-image")
-        self.assertTrue(studio_ai.caps()["image"])
-        with mock.patch("core.studio_ai.requests.post", return_value=resp(js={"data": [{"b64_json": base64.b64encode(PNG).decode()}]})) as p:
-            src = studio_ai.image("tea", "1024x1024")
-        self.assertTrue(src.startswith("data:image/png;base64,"))
-        self.assertEqual(p.call_args.kwargs["json"]["model"], "gemini/gemini-3.1-flash-image")
 
-    def test_html_inside_b64_is_an_error_not_an_image(self):
-        studio_ai.set_media_model("image", "veo-free/nano-banana")
-        bad = base64.b64encode(HTML).decode()[:-1]          # also not padded, like the real gateway answer
-        with mock.patch("core.studio_ai.requests.post", return_value=resp(js={"data": [{"b64_json": bad}]})):
-            with self.assertRaises(studio_ai.NotReady):
-                studio_ai.image("tea", "1024x1024")
-
-    def test_image_url_is_fetched_through_the_safe_fetcher(self):
-        studio_ai.set_media_model("image", "m")
-        with mock.patch("core.studio_ai.requests.post", return_value=resp(js={"data": [{"url": "https://cdn.example.com/a.png"}]})), \
-                mock.patch("insights.news.fetch_bytes", return_value=(PNG, None)) as fb:
-            self.assertTrue(studio_ai.image("x", "1024x1024").startswith("data:image/png"))
-        fb.assert_called_once()
-
-    def test_model_form_is_superuser_only_and_sanitised(self):
-        admin = User.objects.create_user("ad", password="Ad-pass-12345!")
-        self.client.force_login(admin)
-        self.assertEqual(self.client.post("/studio/images/", {"act": "model", "model": "x"}).status_code, 403)
-        self.assertNotIn("act\" value=\"model", self.client.get("/studio/images/").content.decode())
-        self.client.force_login(self.su)
-        self.client.post("/studio/videos/", {"act": "model", "model": "xai/grok-imagine-video<script>"})
-        self.assertEqual(Setting.get("studio_video_model"), "xai/grok-imagine-videoscript")
-        self.assertNotIn("فعال نمی‌باشد", self.client.get("/studio/videos/").content.decode())
+    def test_caps_needs_a_flag(self):
+        with self.assertRaises(CommandError):
+            cmd("caps")
 
 
-class Videos(Base):
+class Queue(Base):
     def setUp(self):
         super().setUp()
-        studio_ai.set_media_model("video", "xai/grok-imagine-video")
-        self.client.force_login(self.su)
+        cmd("caps", "--image", "on", "--video", "on")
 
-    def start(self, **extra):
-        r = self.client.post("/studio/ai/video/", {"prompt": "tea steam", "ar": "9:16", "seconds": "8", **extra})
-        return r, r.json()
+    def test_image_round_trip(self):
+        code, j = self.ask(image=SimpleUploadedFile("p.png", PNG, content_type="image/png"))
+        self.assertEqual(code, 200)
+        self.assertEqual(self.st(j["id"])["state"], "waiting")
+        self.assertEqual(cmd("pending"), j["id"])
+        req = json.loads(cmd("next"))
+        self.assertEqual((req["id"], req["kind"], req["prompt"], req["ar"]), (j["id"], "image", "چای ایرانی", "9:16"))
+        self.assertTrue(req["image"].startswith("data:image/png;base64,"))
+        self.assertEqual(cmd("pending"), "none")
+        self.assertEqual(cmd("next"), "{}")
+        self.assertEqual(self.st(j["id"])["state"], "running")
+        self.assertEqual(cmd("done", j["id"], stdin=PNG), "saved png")
+        s = self.st(j["id"])
+        self.assertEqual((s["state"], s["mime"]), ("done", "image/png"))
+        f = self.client.get(s["src"])
+        self.assertEqual(b"".join(f.streaming_content), PNG)
 
-    def run_job(self, vid, post, get=None):
-        from jobs.models import Job
-        job = Job.objects.get(kind="studio_video")
-        with mock.patch("core.studio_ai.requests.post", side_effect=post) as p, \
-                mock.patch("core.studio_ai.requests.get", side_effect=get or []), mock.patch("core.studio_ai.time.sleep"):
-            studio_ai._video_run(job.payload, studio_ai.cfg(), "xai/grok-imagine-video")
-        return p
+    def test_wrong_files_are_refused(self):
+        _, i = self.ask("image")
+        _, v = self.ask("video", seconds="8")
+        cmd("next"), cmd("next")
+        with self.assertRaises(CommandError):
+            cmd("done", i["id"], stdin=HTML)              # an error page is not an image
+        with self.assertRaises(CommandError):
+            cmd("done", v["id"], stdin=PNG)               # a video request needs an mp4
+        self.assertEqual(cmd("done", v["id"], stdin=MP4), "saved mp4")
+        with self.assertRaises(CommandError):
+            cmd("done", v["id"], stdin=MP4)               # already finished
+        with self.assertRaises(CommandError):
+            cmd("done", "../../etc/passwd", stdin=PNG)
 
-    def test_inline_clip_becomes_a_downloadable_file(self):
-        r, j = self.start()
-        self.assertEqual(r.status_code, 200)
-        self.assertEqual(self.client.get(f"/studio/ai/video/{j['id']}/").json()["state"], "running")
-        self.assertEqual(self.client.get(f"/studio/ai/video/{j['id']}/file/").status_code, 404)
-        url = "data:video/mp4;base64," + base64.b64encode(MP4).decode()
-        p = self.run_job(j["id"], [resp(js={"id": "v1", "status": "completed", "video": {"url": url}})])
-        self.assertEqual(p.call_args.kwargs["json"]["model"], "xai/grok-imagine-video")
-        st = self.client.get(f"/studio/ai/video/{j['id']}/").json()
-        self.assertEqual(st["state"], "done")
-        f = self.client.get(st["src"])
-        self.assertEqual(b"".join(f.streaming_content), MP4)
+    def test_fail_reason_reaches_the_user(self):
+        _, j = self.ask("video")
+        cmd("next")
+        cmd("fail", j["id"], "مدل‌های این سرور ویدیو نمی‌سازند")
+        self.assertEqual(self.st(j["id"]), {"state": "failed", "error": "مدل‌های این سرور ویدیو نمی‌سازند"})
 
-    def test_async_job_is_polled_then_downloaded_safely(self):
-        _, j = self.start()
-        with mock.patch("insights.news.fetch_bytes", return_value=(MP4, None)):
-            self.run_job(j["id"], [resp(js={"request_id": "r9", "status": "pending"})],
-                         get=[resp(js={"status": "pending"}), resp(js={"status": "done", "video": {"url": "https://cdn.x.ai/v.mp4"}})])
-        self.assertEqual(self.client.get(f"/studio/ai/video/{j['id']}/").json()["state"], "done")
+    def test_unclaimed_and_stuck_requests_expire(self):
+        _, a = self.ask()
+        _, b = self.ask()
+        cmd("next")                                        # a taken, b waiting
+        old = time.time() - 3600
+        for jid, ext in ((a["id"], "run"), (b["id"], "req")):
+            os.utime(studio_ai._p(jid, ext), (old, old))
+        self.assertEqual(self.st(a["id"])["state"], "failed")
+        self.assertEqual(self.st(b["id"])["state"], "failed")
+        self.assertEqual(cmd("pending"), "none")
 
-    def test_failure_is_reported_once_and_never_retried(self):
-        _, j = self.start()
-        p = self.run_job(j["id"], [resp(status=502)])
-        self.assertEqual(p.call_count, 1)
-        st = self.client.get(f"/studio/ai/video/{j['id']}/").json()
-        self.assertEqual(st["state"], "failed")
-        self.assertNotIn("502", st["error"])
+    def test_two_pollers_never_get_the_same_request(self):
+        self.ask()
+        self.assertNotEqual(cmd("next"), "{}")
+        self.assertEqual(cmd("next"), "{}")
 
-    def test_non_mp4_answer_fails(self):
-        _, j = self.start()
-        self.run_job(j["id"], [resp(content=HTML, js=None)])
-        self.assertEqual(self.client.get(f"/studio/ai/video/{j['id']}/").json()["state"], "failed")
-
-    def test_stale_run_reports_failed_and_bad_ids_are_refused(self):
-        _, j = self.start()
-        p = studio_ai._vpath(j["id"], "run")
-        os.utime(p, (time.time() - 3600, time.time() - 3600))
-        self.assertEqual(self.client.get(f"/studio/ai/video/{j['id']}/").json()["state"], "failed")
-        self.assertEqual(self.client.get("/studio/ai/video/zz..etc/").json()["state"], "failed")
-
-    def test_daily_cap_and_start_image_check(self):
-        r, j = self.start(image=mock_file(HTML))
-        self.assertEqual(r.status_code, 400)
+    def test_limits(self):
+        self.assertEqual(self.ask(image=SimpleUploadedFile("x.png", HTML))[0], 400)
+        self.assertEqual(self.client.post("/studio/ai/job/", {"kind": "shell", "prompt": "x"}).status_code, 400)
+        self.assertEqual(self.client.post("/studio/ai/job/", {"kind": "image", "prompt": " "}).status_code, 400)
         for _ in range(5):
-            self.assertEqual(self.start()[0].status_code, 200)
-        self.assertEqual(self.start()[0].status_code, 429)
-
-    def test_worker_registers_the_handler(self):
-        import jobs.management.commands.runworker  # noqa: F401
-        from jobs.worker import HANDLERS
-        self.assertIn("studio_video", HANDLERS)
-
-
-def mock_file(data):
-    from django.core.files.uploadedfile import SimpleUploadedFile
-    return SimpleUploadedFile("a.png", data, content_type="image/png")
+            self.assertEqual(self.ask("video")[0], 200)
+        self.assertEqual(self.ask("video")[0], 429)
+        self.assertEqual(self.client.get("/studio/ai/job/zz/file/").status_code, 404)
+        self.client.logout()
+        self.assertEqual(self.client.post("/studio/ai/job/", {"kind": "image", "prompt": "x"}).status_code, 302)

@@ -3,32 +3,24 @@
 {% block content %}
 <div class="top"><div><h1>استودیو</h1></div></div>
 {% include "_studio_nav.html" %}
-{% with mkind="ویدیو" mhint="xai/grok-imagine-video" %}{% include "_studio_model.html" %}{% endwith %}
-{% if not connected %}<p class="g pad notice" role="status">فعال نمی‌باشد</p>{% endif %}
-<form class="g pad aiform" id="vf" action="{% url 'studio_ai_video' %}" enctype="multipart/form-data">{% csrf_token %}<fieldset {% if not connected %}disabled{% endif %}>
+{% if not connected %}<div class="g pad"><p class="notice" role="status">فعال نمی‌باشد</p><p class="help">{% if hermes %}مدل‌های هرمس این سرور ساخت ویدیو را پشتیبانی نمی‌کنند.{% else %}هرمس این سرور به پنل وصل نیست.{% endif %}</p></div>{% endif %}
+<form class="g pad aiform" id="vf" action="{% url 'studio_ai_job' %}" data-state="{% url 'studio_ai_job_state' 'ID' %}" enctype="multipart/form-data">{% csrf_token %}<fieldset {% if not connected %}disabled{% endif %}>
   <h3>ساخت ویدیو با هوش مصنوعی</h3>
   <div class="field"><label for="pr">توضیح بنویسید</label><textarea id="pr" name="prompt" rows="5" maxlength="1000" placeholder="مثلاً: ویدیوی ۸ ثانیه‌ای از فنجان قهوه با بخار و نور گرم صبحگاهی، حرکت آرام دوربین" {% if not connected %}disabled{% endif %}></textarea></div>
   <div class="field"><label>نسبت</label><span class="seg" role="radiogroup" aria-label="نسبت"><label><input type="radio" name="ar" value="9:16" checked {% if not connected %}disabled{% endif %}><span>۹:۱۶ ریلز</span></label><label><input type="radio" name="ar" value="1:1" {% if not connected %}disabled{% endif %}><span>۱:۱</span></label><label><input type="radio" name="ar" value="16:9" {% if not connected %}disabled{% endif %}><span>۱۶:۹</span></label></span></div>
   <div class="field"><label for="du">مدت</label><select id="du" name="seconds" {% if not connected %}disabled{% endif %}><option value="5">۵ ثانیه</option><option value="8" selected>۸ ثانیه</option><option value="10">۱۰ ثانیه</option></select></div>
   <div class="field"><label for="im">عکس شروع <small>(اختیاری، تا ۵ مگابایت)</small></label><input type="file" id="im" name="image" accept="image/jpeg,image/png,image/webp" {% if not connected %}disabled{% endif %}></div>
   <button class="btn pr" {% if not connected %}disabled{% endif %}>ساخت</button>
-  <p class="help">ساخت هر ویدیو ۱ تا ۱۰ دقیقه طول می‌کشد و هزینهٔ آن از حساب سرویس کم می‌شود؛ حداکثر ۵ ویدیو در روز. می‌توانید صفحه را باز بگذارید یا بعداً برگردید.</p>
+  <p class="help">ویدیو را هرمس همین سرور با مدل‌های خودش می‌سازد و چند دقیقه طول می‌کشد؛ حداکثر ۵ ویدیو در روز. می‌توانید صفحه را ببندید و بعداً برگردید.</p>
 </fieldset></form>
 {% if connected %}<div class="g pad" id="vbox" hidden><p class="help" id="vmsg" role="status"></p><progress id="vbar" hidden></progress>
-<div id="vout" hidden><video id="vplay" controls playsinline style="max-width:100%;max-height:70vh;border-radius:12px"></video>
+<div id="vout" hidden><video id="vplay" controls playsinline style="display:block;max-width:100%;max-height:60vh;margin-inline:auto;border-radius:12px"></video>
 <div class="actions"><button type="button" class="btn pr" id="vedit" data-next="{% url 'studio' %}?from=ai">باز کردن در ادیتور</button><button type="button" class="btn" id="vuse" data-next="{% url 'post_new' %}?kind=reel&amp;from=studio">استفاده در زمان‌بندی</button><a class="btn" id="vdl" download="studio-ai.mp4">دانلود</a></div></div></div>
 <script src="{% static 'js/studio-handoff.js' %}"></script>
-<script>(function(){var f=document.getElementById("vf"),box=document.getElementById("vbox"),m=document.getElementById("vmsg"),bar=document.getElementById("vbar"),K="studio_ai_video";
-function show(t,busy){box.hidden=false;m.textContent=t;bar.hidden=!busy}
-function poll(id){fetch("{% url 'studio' %}ai/video/"+id+"/",{credentials:"same-origin"}).then(function(r){return r.json()}).then(function(j){
-  if(j.state==="running"){show("در حال ساخت ویدیو… (چند دقیقه)",true);setTimeout(function(){poll(id)},10000);return}
-  localStorage.removeItem(K);f.querySelector("button").disabled=false;
-  if(j.state==="done"){show("آماده است",false);var v=document.getElementById("vplay");v.src=j.src;document.getElementById("vdl").href=j.src;document.getElementById("vout").hidden=false}
-  else show(j.error||"ناموفق بود",false)}).catch(function(){setTimeout(function(){poll(id)},15000)})}
-function hand(btn){btn.onclick=function(){fetch(document.getElementById("vplay").src,{credentials:"same-origin"}).then(function(r){return r.blob()}).then(function(b){return StudioHandoff.put(new Blob([b],{type:"video/mp4"}))}).then(function(){location.href=btn.dataset.next}).catch(function(){show("انتقال ناموفق بود؛ دانلود کنید",false)})}}
-hand(document.getElementById("vedit"));hand(document.getElementById("vuse"));
-f.onsubmit=function(e){e.preventDefault();var b=f.querySelector("button");if(!f.prompt.value.trim())return;b.disabled=true;show("در حال ارسال…",true);
-  fetch(f.action,{method:"POST",credentials:"same-origin",headers:{"X-CSRFToken":f.csrfmiddlewaretoken.value},body:new FormData(f)}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error);return j})})
-  .then(function(j){localStorage.setItem(K,j.id);poll(j.id)}).catch(function(x){b.disabled=false;show(x.message||"ناموفق بود",false)})};
-var last=localStorage.getItem(K);if(last){f.querySelector("button").disabled=true;poll(last)}})()</script>{% endif %}
+<script src="{% static 'js/studio-ai.js' %}"></script>
+<script>(function(){var box=document.getElementById("vbox");
+StudioAI(document.getElementById("vf"),"video",{msg:function(t,b){box.hidden=false;document.getElementById("vmsg").textContent=t;document.getElementById("vbar").hidden=!b},
+done:function(src){var v=document.getElementById("vplay");v.src=src;document.getElementById("vdl").href=src;document.getElementById("vout").hidden=false;box.hidden=false}});
+function hand(btn){btn.onclick=function(){fetch(document.getElementById("vplay").src,{credentials:"same-origin"}).then(function(r){return r.blob()}).then(function(b){return StudioHandoff.put(new Blob([b],{type:"video/mp4"}))}).then(function(){location.href=btn.dataset.next}).catch(function(){document.getElementById("vmsg").textContent="انتقال ناموفق بود؛ دانلود کنید"})}}
+hand(document.getElementById("vedit"));hand(document.getElementById("vuse"))})()</script>{% endif %}
 {% endblock %}

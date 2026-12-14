@@ -10,7 +10,6 @@ import insights.ai  # noqa: F401  registers the AI analysis handler
 import insights.sync  # noqa: F401  registers the analytics sync handler
 import insights.news  # noqa: F401  registers the daily algorithm-news handler
 import inbox.wa  # noqa: F401  registers the WhatsApp mirror handler
-import core.studio_ai  # noqa: F401  registers the studio video handler
 
 
 class Command(BaseCommand):

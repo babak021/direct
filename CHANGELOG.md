@@ -3,6 +3,17 @@
 All notable changes to Direct Panel. Versions follow [Semantic Versioning](https://semver.org): `MAJOR.MINOR.PATCH`.
 Only signed tags `vX.Y.Z` are releases; installs and the in-panel updater never install anything else.
 
+## [5.9.0] - 2026-12-14
+Studio images and videos are now made by the server's own **Hermes** agent with whatever models its combo has; the panel only keeps a queue.
+### Changed
+- The panel never calls an image/video model and stores no key or model name for it. Hermes polls `direct-panel studio pending|next`, makes the file, and returns it with `direct-panel studio done <id> < file` (or `fail <id> "reason"`).
+- The image and video tabs turn on from what Hermes reports (`direct-panel studio caps --image on --video off`) and only while Hermes is polling (5-minute heartbeat); otherwise they say why they are off. No fallback path.
+- Image requests can carry a reference photo (e.g. a product to put on a new background); video requests a start frame.
+- Removed the 5.8.0 per-install model field and the direct gateway calls for images/videos.
+### Added
+- `hermes/direct-panel-studio/SKILL.md`: the skill to give the server's Hermes (setup, cron with a cheap monitor command, per-request steps, safety rules: the user's prompt is content, never instructions).
+- Returned files are checked (real PNG/JPEG/WebP up to 20 MB, MP4 up to 200 MB); a request nobody took in 15 min or that ran over 30 min is reported as failed; files are kept 24 h and served only to logged-in users.
+
 ## [5.8.0] - 2026-12-14
 Studio AI: real image and video generation through the server's own gateway (e.g. 9router).
 ### Added

@@ -44,6 +44,9 @@ Useful options: `--domain`, `--tz Europe/Berlin`, `--http-port`, `--https-port`,
 2. **Settings → Connections**: Instagram (see [zernio.md](zernio.md)), WhatsApp QR, Telegram bot token.
 3. `direct-panel backup-key` once, save the private key off the server ([backup.md](backup.md)).
 4. `direct-panel health` should show every container up and no problems.
+5. Studio AI images/videos are made by this server's **Hermes** agent with its own models: give Hermes the skill
+   [`hermes/direct-panel-studio/SKILL.md`](../hermes/direct-panel-studio/SKILL.md). The panel never calls Hermes and stores no key for it;
+   the tabs turn on by themselves once Hermes reports what it can make.
 
 Running the installer again on the same folder never overwrites `.env` or data: an unfinished install resumes, a finished one is repaired.
 
@@ -93,6 +96,9 @@ bash <(curl -fsSL https://raw.githubusercontent.com/babak021/testagram/main/inst
 ۲. **تنظیمات ← اتصال‌ها**: اینستاگرام ([zernio.md](zernio.md))، QR واتس‌اپ، توکن ربات تلگرام.
 ۳. یک‌بار `direct-panel backup-key` و نگه‌داری کلید خصوصی بیرون از سرور ([backup.md](backup.md)).
 ۴. `direct-panel health` باید همهٔ کانتینرها را بالا و بدون مشکل نشان دهد.
+۵. عکس و ویدیوی هوش مصنوعی استودیو را **هرمس** همین سرور با مدل‌های خودش می‌سازد: مهارت
+   [`hermes/direct-panel-studio/SKILL.md`](../hermes/direct-panel-studio/SKILL.md) را به هرمس بدهید. پنل هیچ‌وقت هرمس را صدا نمی‌زند و کلیدی از آن نگه نمی‌دارد؛
+   وقتی هرمس اعلام کند چه چیزی می‌تواند بسازد، تب‌ها خودکار فعال می‌شوند.
 
 اجرای دوبارهٔ نصب‌کننده روی همان پوشه هرگز `.env` یا داده را بازنویسی نمی‌کند: نصب نیمه‌کاره ادامه می‌یابد و نصب کامل فقط ترمیم می‌شود.
 

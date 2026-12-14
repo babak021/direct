@@ -22,8 +22,6 @@ class Command(BaseCommand):
         p.add_argument("--llm-model", help="model or combo name, e.g. Free; key from env DIRECT_LLM_KEY")
         p.add_argument("--studio-url", help="OpenAI-compatible base URL for the Studio model, e.g. http://host.docker.internal:20128/v1")
         p.add_argument("--studio-model", help="model or combo name, e.g. Free; key from env DIRECT_STUDIO_KEY")
-        p.add_argument("--studio-image-model", help="image model on the studio gateway, e.g. gemini/gemini-3.1-flash-image; empty string turns it off")
-        p.add_argument("--studio-video-model", help="video model on the studio gateway, e.g. xai/grok-imagine-video; empty string turns it off")
         p.add_argument("--tg-token", help="prefer env DIRECT_TG_TOKEN (bot token from @BotFather)")
         p.add_argument("--admin-user")
         p.add_argument("--admin-password", help="prefer env DIRECT_ADMIN_PASSWORD; a random one is printed when omitted")
@@ -67,12 +65,6 @@ class Command(BaseCommand):
             from django.core.cache import cache
             cache.delete("studio_caps")
             self.stdout.write("studio model saved")
-        for kind in ("image", "video"):
-            v = kw.get(f"studio_{kind}_model")
-            if v is not None:
-                from core import studio_ai
-                studio_ai.set_media_model(kind, v)
-                self.stdout.write(f"studio {kind} model {'saved' if v.strip() else 'removed'}")
         if zernio_key or webhook:
             key = zernio_key or settings.ZERNIO_API_KEY or Setting.get("zernio_key")
             if not key:

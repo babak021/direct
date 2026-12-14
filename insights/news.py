@@ -81,32 +81,8 @@ def _plain(html, cap=9000):
 FETCH_MAX = 2 * 1024 * 1024
 
 
-def fetch_bytes(u, cap=FETCH_MAX, timeout=20):
-    """Every hop is checked (resolved to public addresses only), at most 3 redirects, at most `cap` bytes (more = ValueError).
-    Returns (bytes, encoding)."""
-    for _ in range(4):
-        if not safe_url(u, resolve=True):
-            raise ValueError("unsafe url")
-        r = requests.get(u, timeout=timeout, headers={"User-Agent": "Mozilla/5.0 (compatible; DirectPanelBot)"}, allow_redirects=False, stream=True)
-        if r.is_redirect:
-            from urllib.parse import urljoin
-            u = urljoin(u, r.headers.get("Location", ""))
-            r.close()
-            continue
-        r.raise_for_status()
-        body = bytearray()
-        for ch in r.iter_content(65536):
-            body += ch
-            if len(body) > cap:
-                r.close()
-                raise ValueError("too large")
-        r.close()
-        return bytes(body), r.encoding
-    raise ValueError("too many redirects")
-
-
 def _fetch(u):
-    """Page text: public hosts only, at most 3 redirects, at most 2 MB read."""
+    """Every hop is checked (resolved to public addresses only), at most 3 redirects, at most 2 MB read."""
     for _ in range(4):
         if not safe_url(u, resolve=True):
             raise ValueError("unsafe url")

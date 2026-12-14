@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# direct-panel — manage this installation:  status | health | logs | update | backup | restore | uninstall
+# direct-panel — manage this installation:  status | health | logs | update | backup | restore | uninstall | studio
 # Works from anywhere:  direct-panel <command>   (installed as a symlink to this file by deploy/install.sh)
 set -Eeuo pipefail
 SELF="$(readlink -f "${BASH_SOURCE[0]}")"
@@ -231,7 +231,8 @@ case ${1:-help} in
   backup-key) shift; cmd_backup_key;;
   restore) shift; cmd_restore "$@";;
   uninstall|remove) shift; cmd_uninstall "$@";;
-  help|-h|--help) say usage; for k in c_status c_health c_logs c_update c_backup c_bkkey c_restore c_uninstall; do printf '  %s\n' "$(t "$k")"; done
+  studio) shift; dc exec -T web python manage.py studio "$@";;   # bridge for this server's Hermes agent (hermes/direct-panel-studio)
+  help|-h|--help) say usage; for k in c_status c_health c_logs c_update c_backup c_bkkey c_restore c_uninstall c_studio; do printf '  %s\n' "$(t "$k")"; done
     printf '\n  update --check | --force | --rollback      restore FILE --yes      uninstall [--purge] [--yes]\n';;
   *) die need_arg "$1";;
 esac
