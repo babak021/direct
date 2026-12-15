@@ -14,7 +14,7 @@ from django.core.cache import cache
 from django.utils import timezone
 
 # ponytail: fixed daily caps (video is billed per clip upstream); make them settings when an owner asks for different numbers.
-DAILY = {"edit": 30, "image": 20, "video": 5}
+DAILY = {"edit": 30, "image": 20, "video": 5, "subs": 30}
 ASPECTS = {"orig", "9:16", "4:5", "1:1"}
 LOOKS = {"none", "warm", "cool", "cine", "bw"}
 POS = {"top", "middle", "bottom"}
@@ -46,7 +46,7 @@ def caps():
     except ValueError:
         h = {}
     alive = hermes_alive()
-    return {"edit": bool(cfg()), "image": alive and bool(h.get("image")), "video": alive and bool(h.get("video"))}
+    return {"edit": bool(cfg()), "image": alive and bool(h.get("image")), "video": alive and bool(h.get("video")), "subs": alive and bool(h.get("subs"))}
 
 
 def hermes_alive():
@@ -150,7 +150,9 @@ def edit(prompt, clips):
 IMG_MAX = 20 * 1024 * 1024
 VID_MAX = 200 * 1024 * 1024
 MAGIC = ((b"\x89PNG\r\n\x1a\n", "image/png", "png"), (b"\xff\xd8\xff", "image/jpeg", "jpg"), (b"RIFF", "image/webp", "webp"))
-KINDS = ("image", "video")
+KINDS = ("image", "video", "subs")
+WAV_MAX = 25 * 1024 * 1024       # 16 kHz mono 16-bit: about 13 minutes
+WORDS_MAX = 2 * 1024 * 1024
 
 
 def sniff_image(b):
@@ -170,7 +172,8 @@ QDIR = "studio_ai"
 WAIT = 15 * 60    # nobody took it: Hermes is down
 RUN = 30 * 60     # taken but never finished
 KEEP = 24 * 3600
-EXTS = ("png", "jpg", "webp", "mp4")
+EXTS = ("png", "jpg", "webp", "mp4", "json")
+MIMES = {"mp4": "video/mp4", "json": "application/json", "jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
 
 
 def _dir():
@@ -187,17 +190,41 @@ def valid_id(jid):
     return bool(re.fullmatch(r"[0-9a-f]{32}", jid or ""))
 
 
-def submit(kind, prompt, ar, seconds=8, image=""):
-    """Queue one request for Hermes; returns its id."""
+WHAT = {"image": "ساخت عکس", "video": "ساخت ویدیو", "subs": "زیرنویس خودکار"}
+
+
+def is_wav(b):
+    return len(b) >= 12 and b[:4] == b"RIFF" and b[8:12] == b"WAVE"
+
+
+def submit(kind, prompt, ar="", seconds=8, image="", audio=None, duration=0.0):
+    """Queue one request for Hermes; returns its id. subs: prompt = the user's script (may be empty), audio = WAV bytes."""
     if kind not in KINDS or not caps()[kind]:
-        raise NotReady("هرمس این سرور فعلاً ساخت " + ("عکس" if kind == "image" else "ویدیو") + " را پشتیبانی نمی‌کند یا در دسترس نیست")
+        raise NotReady(f"هرمس این سرور فعلاً {WHAT.get(kind, '')} را پشتیبانی نمی‌کند یا در دسترس نیست")
     prune()
     jid = uuid.uuid4().hex
+    req = {"id": jid, "kind": kind, "prompt": prompt, "t": int(time.time())}
+    if kind == "subs":
+        if not (audio and len(audio) > 44 and is_wav(audio[:16]) and len(audio) <= WAV_MAX):
+            raise ValueError("صدای ویدیو خوانده نشد")
+        with open(_p(jid, "wav"), "wb") as f:
+            f.write(audio)
+        req.update({"duration": round(float(duration), 2), "audio": f"direct-panel studio audio {jid} > /tmp/{jid}.wav"})
+    else:
+        req.update({"ar": ar, "seconds": seconds, "image": image})
     tmp = _p(jid, "tmp")
     with open(tmp, "w") as f:
-        json.dump({"id": jid, "kind": kind, "prompt": prompt, "ar": ar, "seconds": seconds, "image": image, "t": int(time.time())}, f, ensure_ascii=False)
+        json.dump(req, f, ensure_ascii=False)
     os.replace(tmp, _p(jid, "req"))
     return jid
+
+
+def audio(jid):
+    """WAV of a subs request Hermes has taken."""
+    if not valid_id(jid) or state(jid) != "running" or not os.path.exists(_p(jid, "wav")):
+        raise ValueError("این درخواست صدا ندارد یا در حال ساخت نیست")
+    with open(_p(jid, "wav"), "rb") as f:
+        return f.read()
 
 
 def state(jid):
@@ -206,7 +233,7 @@ def state(jid):
         return ("failed", "شناسه نامعتبر است")
     for ext in EXTS:
         if os.path.exists(_p(jid, ext)):
-            return ("done", _p(jid, ext), "video/mp4" if ext == "mp4" else "image/" + ("jpeg" if ext == "jpg" else ext))
+            return ("done", _p(jid, ext), MIMES[ext])
     if os.path.exists(_p(jid, "err")):
         with open(_p(jid, "err")) as f:
             return ("failed", f.read()[:300])
@@ -252,8 +279,18 @@ def finish(jid, data):
     if not valid_id(jid) or state(jid) not in ("running", "waiting"):
         raise ValueError("این درخواست در حال ساخت نیست")
     with open(_p(jid, "run") if os.path.exists(_p(jid, "run")) else _p(jid, "req")) as f:
-        kind = json.load(f)["kind"]
-    if kind == "video":
+        req = json.load(f)
+    kind = req["kind"]
+    if kind == "subs":
+        from core import subsync
+        try:
+            got = json.loads(data[:WORDS_MAX].decode("utf-8")) if len(data) <= WORDS_MAX else None
+            heard = got.get("words") if isinstance(got, dict) else got
+            subs = subsync.build(heard, req.get("prompt", ""), req.get("duration") or 0)
+        except (ValueError, AttributeError, UnicodeDecodeError):
+            raise ValueError('خروجی زیرنویس باید JSON به شکل {"words":[{"w":"کلمه","s":0.0,"e":0.4}]} باشد')
+        data, ext = json.dumps({"subs": subs}, ensure_ascii=False).encode(), "json"
+    elif kind == "video":
         if not (is_mp4(data[:16]) and len(data) <= VID_MAX):
             raise ValueError("فایل ویدیو باید mp4 و حداکثر ۲۰۰ مگابایت باشد")
         ext = "mp4"
@@ -266,7 +303,7 @@ def finish(jid, data):
     with open(tmp, "wb") as f:
         f.write(data)
     os.replace(tmp, _p(jid, ext))
-    for x in ("run", "req"):
+    for x in ("run", "req", "wav"):
         try:
             os.unlink(_p(jid, x))
         except OSError:
@@ -280,6 +317,11 @@ def fail(jid, message):
     msg = re.sub(r"\s+", " ", str(message or "")).strip()[:200] or "ساخت ناموفق بود"
     with open(_p(jid, "err"), "w") as f:
         f.write(msg)
+    for x in ("run", "req", "wav"):
+        try:
+            os.unlink(_p(jid, x))
+        except OSError:
+            pass
 
 
 def prune(age=KEEP):

@@ -2460,3 +2460,6 @@ a.pico{text-decoration:none}
 .im .ed-bar{align-items:center;flex-wrap:wrap;gap:8px}
 .im .row3 label:has(input[type=range]){flex:1 1 100%;justify-content:space-between}.im .row3 input[type=range]{flex:1;width:auto}
 .aiwrap summary::before{content:"◂ "}
+.autosub{border-radius:12px;background:var(--bg);padding:10px 12px;margin-bottom:10px;display:flex;flex-direction:column;gap:6px}
+.autosub textarea{min-height:64px;resize:vertical}
+.marks{margin:6px 0}.marks summary{cursor:pointer;font-size:13px;color:var(--t2)}.marks code{direction:ltr;unicode-bidi:isolate}

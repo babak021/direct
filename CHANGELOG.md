@@ -3,6 +3,17 @@
 All notable changes to Direct Panel. Versions follow [Semantic Versioning](https://semver.org): `MAJOR.MINOR.PATCH`.
 Only signed tags `vX.Y.Z` are releases; installs and the in-panel updater never install anything else.
 
+## [5.10.0] - 2026-12-15
+Kinetic, speech-synced subtitles in the video editor (modelled on two real reels).
+### Added
+- Subtitle styles "word by word red" and "word by word gold": words build up on the voice into a 1-4 line block that never re-flows; big words take their own line; normal words pop/blur in, key words rise in, gold keys get a gradient and a glint; the block blurs out at the end. Brand colour and right/centre alignment are adjustable.
+- Markup in any subtitle line: `*key*` (big, brand colour), `**huge**`, `[boxed words]` (brand box that grows word by word; slanted in gold), `_underline_` (draws on), `|` new line. Plain style and SRT export show clean text.
+- Automatic subtitles by the server's Hermes: the editor sends the edit's own voice track (16 kHz mono WAV on the output timeline, after trims, speed and cross-fades) and, optionally, the speech text. Hermes returns every heard word with its time (and may mark emphasis); the panel lines the typed text up with what was heard (banded alignment that survives misheard words and Persian half-space splits), keeps the typed spelling, interpolates unheard words, and splits blocks on pauses and sentence ends. `direct-panel studio caps --subs on`, `studio audio <id>`, words JSON via `studio done`.
+- Look extras for export and preview: dark bottom shade (text reads without boxes) and floating dust.
+- Hermes skill: the subtitle steps (word timestamps, emphasis levels).
+### Changed
+- Word timings survive text edits that keep the word count; otherwise words are spread by length over the line.
+
 ## [5.9.0] - 2026-12-14
 Studio images and videos are now made by the server's own **Hermes** agent with whatever models its combo has; the panel only keeps a queue.
 ### Changed

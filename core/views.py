@@ -895,7 +895,8 @@ def _studio(request, tpl, section):
     from core import studio_ai
     caps = studio_ai.caps()
     on = {"editor": caps["edit"], "images": caps["image"], "videos": caps["video"]}[section]
-    return render(request, tpl, {"stabs": STUDIO_TABS, "section": section, "connected": on, "ai_edit": caps["edit"], "hermes": studio_ai.hermes_alive()})
+    return render(request, tpl, {"stabs": STUDIO_TABS, "section": section, "connected": on, "ai_edit": caps["edit"], "hermes": studio_ai.hermes_alive(),
+                                 "ai_subs": caps.get("subs", False)})
 
 
 def _ai_json(request):
@@ -941,6 +942,8 @@ def studio_ai_job(request):
     kind = request.POST.get("kind")
     if kind not in studio_ai.KINDS:
         return JsonResponse({"error": "نوع نامعتبر"}, status=400)
+    if kind == "subs":
+        return _studio_subs(request, studio_ai)
     prompt = request.POST.get("prompt", "").replace("\x00", "").strip()[:1000]
     ars = ("1:1", "4:5", "9:16") if kind == "image" else ("9:16", "1:1", "16:9")
     ar = request.POST.get("ar") if request.POST.get("ar") in ars else ars[-1 if kind == "image" else 0]
@@ -968,6 +971,28 @@ def studio_ai_job(request):
         return JsonResponse({"id": studio_ai.submit(kind, prompt, ar, seconds, img)})
     except studio_ai.NotReady as e:
         return JsonResponse({"error": str(e)}, status=429 if "سقف" in str(e) else 503)
+
+
+def _studio_subs(request, studio_ai):
+    """Speech-synced subtitles: the edit's voice track (WAV from the browser) + the optional script the user typed."""
+    script = request.POST.get("prompt", "").replace("\x00", "").strip()[:6000]
+    f = request.FILES.get("audio")
+    try:
+        duration = float(request.POST.get("duration", 0))
+    except ValueError:
+        duration = 0.0
+    duration = min(900.0, duration) if duration == duration and duration > 0.2 else 0.0
+    if not f or f.size > studio_ai.WAV_MAX or not duration:
+        return JsonResponse({"error": "صدای ویدیو ارسال نشد یا بیش از حد طولانی است"}, status=400)
+    try:
+        if not studio_ai.caps().get("subs"):
+            raise studio_ai.NotReady("هرمس این سرور فعلاً زیرنویس خودکار را پشتیبانی نمی‌کند یا در دسترس نیست")
+        studio_ai.spend("subs")
+        return JsonResponse({"id": studio_ai.submit("subs", script, audio=f.read(), duration=duration)})
+    except studio_ai.NotReady as e:
+        return JsonResponse({"error": str(e)}, status=429 if "سقف" in str(e) else 503)
+    except ValueError as e:
+        return JsonResponse({"error": str(e)}, status=400)
 
 
 @login_required

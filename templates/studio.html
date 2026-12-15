@@ -76,6 +76,21 @@
     </section>
 
     <section class="g pad"><h3>زیرنویس <small>(<span id="subcount">۰</span>)</small></h3>
+      <div class="autosub" id="autosub" data-action="{% url 'studio_ai_job' %}" data-state="{% url 'studio_ai_job_state' 'ID' %}" data-csrf="{{ csrf_token }}" data-on="{{ ai_subs|yesno:'1,' }}">
+        <b>زیرنویس خودکار با هرمس</b>
+        <p class="help">{% if ai_subs %}هرمس صدای ویدیو را گوش می‌کند و هر کلمه را دقیقاً روی صدا می‌گذارد. اگر متن گفتار را دارید اینجا بگذارید تا املای کلمات دقیقاً همان باشد.{% elif hermes %}هرمس این سرور فعلاً زیرنویس خودکار را پشتیبانی نمی‌کند؛ زیرنویس را دستی بنویسید.{% else %}هرمس این سرور به پنل وصل نیست؛ زیرنویس را دستی بنویسید.{% endif %}</p>
+        {% if ai_subs %}<textarea id="subScript" rows="3" maxlength="6000" dir="auto" placeholder="متن گفتار (اختیاری)"></textarea>
+        <div class="subtools"><button type="button" class="btn sm pr" id="subAuto">ساخت زیرنویس هم‌زمان با صدا</button><span class="help" id="subMsg" role="status"></span></div>
+        <progress id="subBar" hidden></progress>{% endif %}
+      </div>
+      <div class="field"><label>سبک</label><span class="seg" role="radiogroup" aria-label="سبک زیرنویس">
+        <label><input type="radio" name="sstyle" value="classic" checked><span>ساده</span></label>
+        <label><input type="radio" name="sstyle" value="red"><span>کلمه‌به‌کلمه قرمز</span></label>
+        <label><input type="radio" name="sstyle" value="gold"><span>کلمه‌به‌کلمه طلایی</span></label></span></div>
+      <div class="row3" id="kinRow" hidden><label class="swatch"><span>رنگ برند</span><input type="color" id="sbrand" value="#c8282d"></label>
+        <span class="seg" role="radiogroup" aria-label="چینش"><label><input type="radio" name="salign" value="right" checked><span>راست‌چین</span></label><label><input type="radio" name="salign" value="center"><span>وسط</span></label></span></div>
+      <details class="marks"><summary>علامت‌گذاری کلمه‌ها</summary>
+        <p class="help"><code>*کلمه*</code> درشت و رنگی · <code>**کلمه**</code> خیلی درشت · <code>[چند کلمه]</code> داخل کادر · <code>_کلمه_</code> خط زیر · <code>|</code> خط جدید.<br>مثال: <bdi>من یکی از اعضای | *کادر درمانم*</bdi> — <bdi>[راویس ویزا] کمکم می‌کنه</bdi></p></details>
       <div class="subtools"><button type="button" class="btn sm pr" id="subAdd">+ در همین لحظه</button>
         <label class="btn sm" for="srt">وارد کردن فایل</label><input type="file" id="srt" accept=".srt,.vtt" hidden>
         <button type="button" class="btn sm" id="srtOut">ذخیره srt</button><button type="button" class="btn sm" id="subClear">پاک‌کردن</button></div>
@@ -87,7 +102,9 @@
         <label><input type="radio" name="spos" value="bottom" checked><span>پایین</span></label>
       </span>
       <div class="row2"><label class="swatch"><span>رنگ متن</span><input type="color" id="scol" value="#ffffff"></label>
-        <label class="check"><input type="checkbox" id="sbg" checked> <span>پس‌زمینهٔ تیره</span></label></div>
+        <label class="check" id="sbgRow"><input type="checkbox" id="sbg" checked> <span>پس‌زمینهٔ تیره</span></label></div>
+      <div class="row2"><label class="check"><input type="checkbox" id="fxShade"> <span>سایهٔ تیرهٔ پایین تصویر</span></label>
+        <label class="check"><input type="checkbox" id="fxDust"> <span>ذرات معلق</span></label></div>
     </section>
 
     <section class="g pad"><h3>موسیقی و صدا</h3>

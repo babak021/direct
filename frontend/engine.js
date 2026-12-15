@@ -50,16 +50,49 @@ function wrap(ctx, text, maxW) {
   return lines;
 }
 
-// Draws the subtitle active at time t (output timeline, seconds). Same code for preview overlay and export.
-export function drawSubs(ctx, W, H, subs, t, st) {
-  const cur = subs.filter((s) => t >= s.s && t < s.e && s.t.trim());
-  if (!cur.length) return;
+/* ---------- subtitles ----------
+   Markup inside a subtitle line:  *key*  **huge**  [boxed words]  _underlined_   |  = new line.
+   sub = {s, e, t, w?:[[start,end] per word]}; w comes from speech sync, otherwise words are spread by length. */
+const CLOSE = { xl: '**', key: '*', box: ']', ul: '_' };
+const TAIL = /[.!?؟،,:;…»)"']*$/;
+export function parseMarks(t) {
+  const toks = [], breaks = new Set();
+  let mode = '', g = 0;
+  for (const raw of String(t || '').replace(/\|/g, ' | ').replace(/\n/g, ' | ').split(/\s+/)) {
+    if (!raw) continue;
+    if (raw === '|') { breaks.add(toks.length); continue; }
+    let w = raw, k = mode;
+    if (!mode) {
+      if (w.startsWith('**') && w.length > 2) { mode = k = 'xl'; w = w.slice(2); }
+      else if (w.startsWith('*') && w.length > 1) { mode = k = 'key'; w = w.slice(1); }
+      else if (w.startsWith('[') && w.length > 1) { mode = k = 'box'; w = w.slice(1); g++; }
+      else if (w.startsWith('_') && w.length > 1) { mode = k = 'ul'; w = w.slice(1); }
+    }
+    if (mode) {
+      const tail = w.match(TAIL)[0], body = w.slice(0, w.length - tail.length);
+      if (body.endsWith(CLOSE[mode])) { w = body.slice(0, -CLOSE[mode].length) + tail; mode = ''; }
+    }
+    if (w) toks.push({ w, k, g: k === 'box' ? g : 0 });
+  }
+  return { toks, breaks };
+}
+export const plainSub = (t) => { const { toks, breaks } = parseMarks(t); return toks.map((x, i) => (i && breaks.has(i) ? '\n' : i ? ' ' : '') + x.w).join(''); };
+
+/** Start time of each word: exact (speech sync) when the word count still matches, else spread by length over 80% of the line. */
+function wordStarts(sub, toks) {
+  if (Array.isArray(sub.w) && sub.w.length === toks.length) return sub.w.map((x) => +x[0]);
+  const lens = toks.map((x) => Math.max(2, x.w.length)), all = lens.reduce((a, b) => a + b, 0) || 1, span = (sub.e - sub.s) * 0.8;
+  let c = 0;
+  return lens.map((l) => { const v = sub.s + span * c / all; c += l; return v; });
+}
+
+function drawClassic(ctx, W, H, cur, st) {
   const fs = Math.round(Math.min(W, H) * st.size / 100), lh = fs * 1.45, maxW = W * 0.86, padX = fs * 0.5;
   ctx.save();
   ctx.font = `700 ${fs}px Vazirmatn, sans-serif`;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
   const lines = [];
-  for (const s of cur) { const dir = RTL.test(s.t) ? 'rtl' : 'ltr'; ctx.direction = dir; for (const l of wrap(ctx, s.t, maxW)) lines.push([l, dir]); }
+  for (const s of cur) { const txt = plainSub(s.t), dir = RTL.test(txt) ? 'rtl' : 'ltr'; ctx.direction = dir; for (const l of wrap(ctx, txt, maxW)) lines.push([l, dir]); }
   const block = lines.length * lh;
   const top = st.pos === 'top' ? H * 0.12 : st.pos === 'middle' ? (H - block) / 2 : H * 0.80 - block;
   lines.forEach(([txt, dir], i) => {
@@ -75,6 +108,141 @@ export function drawSubs(ctx, W, H, subs, t, st) {
     ctx.fillStyle = st.color; ctx.fillText(txt, W / 2, y);
   });
   ctx.restore();
+}
+
+/* kinetic styles (red / gold): words build up one by one into a 1-4 line block; the layout is fixed for the whole block so
+   earlier words never move; big words get their own line; the whole block blurs out at the end. */
+const TIER = { '': [1, 700], key: [1.75, 900], xl: [2.5, 900], box: [1.05, 900], ul: [1.05, 900] };
+const isBig = (k) => k === 'key' || k === 'xl';
+const LAYOUT = new WeakMap();
+function kineticLayout(ctx, W, H, sub, st) {
+  const key = `${W}x${H}|${st.size}|${st.align}|${st.pos}|${sub.t}`, hit = LAYOUT.get(sub);
+  if (hit && hit.key === key) return hit.L;
+  const { toks, breaks } = parseMarks(sub.t), rtl = RTL.test(sub.t), base = Math.min(W, H) * st.size / 100, maxW = W * 0.84, sp = base * 0.3;
+  const lines = [];
+  let cur = null;
+  ctx.save(); ctx.direction = rtl ? 'rtl' : 'ltr';
+  toks.forEach((tk, i) => {
+    const [m, wt] = TIER[tk.k] || TIER[''];
+    let fs = base * m;
+    ctx.font = `${wt} ${fs}px Vazirmatn, sans-serif`;
+    let w = ctx.measureText(tk.w).width;
+    if (w > maxW) { fs *= maxW / w; w = maxW; }
+    const prev = cur && cur.words[cur.words.length - 1];
+    const gap = sp + ((tk.k === 'box') !== (prev && prev.k === 'box') || (tk.k === 'box' && prev && prev.g !== tk.g) ? fs * 0.5 : 0);   // room for a box edge
+    if (!cur || breaks.has(i) || isBig(prev.k) !== isBig(tk.k) || cur.w + gap + w > maxW) { cur = { words: [], w: 0, h: 0 }; lines.push(cur); } else cur.w += gap;
+    cur.words.push({ ...tk, i, fs, wt, ww: w, at: cur.w }); cur.w += w; cur.h = Math.max(cur.h, fs * 1.2);
+  });
+  ctx.restore();
+  const blockH = lines.reduce((a, l) => a + l.h, 0);
+  let y = st.pos === 'top' ? H * 0.14 : st.pos === 'middle' ? (H - blockH) / 2 : H * 0.79 - blockH;
+  if (rtl) {   // a run of Latin words inside a Persian line reads left-to-right ("Registered Nurse"): mirror it in place
+    const latin = (w) => /[A-Za-z0-9]/.test(w) && !RTL.test(w);
+    for (const l of lines) {
+      for (let a = 0; a < l.words.length; a++) {
+        if (!latin(l.words[a].w)) continue;
+        let b = a;
+        while (b + 1 < l.words.length && latin(l.words[b + 1].w)) b++;
+        if (b > a) { const s0 = l.words[a].at, s1 = l.words[b].at + l.words[b].ww; for (let k = a; k <= b; k++) l.words[k].at = s0 + s1 - (l.words[k].at + l.words[k].ww); }
+        a = b;
+      }
+    }
+  }
+  for (const l of lines) {
+    l.y = y + l.h / 2; y += l.h;
+    const edge = st.align === 'center' ? (rtl ? (W + l.w) / 2 : (W - l.w) / 2) : rtl ? W * 0.92 : W * 0.08;
+    for (const wd of l.words) wd.cx = rtl ? edge - wd.at - wd.ww / 2 : edge + wd.at + wd.ww / 2;
+  }
+  const L = { lines, toks, rtl, base };
+  LAYOUT.set(sub, { key, L });
+  return L;
+}
+/** k > 0 mixes towards white, k < 0 towards black. */
+const tint = (hex, k) => { const n = parseInt(String(hex).slice(1), 16) || 0, c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(k >= 0 ? v + (255 - v) * k : v * (1 + k))); return `rgb(${c.join(',')})`; };
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+
+function drawKinetic(ctx, W, H, sub, t, st) {
+  const L = kineticLayout(ctx, W, H, sub, st), ts = wordStarts(sub, L.toks), gold = st.style === 'gold';
+  const brand = st.brand || (gold ? '#f2c14e' : '#c8282d');
+  const out = clamp01((sub.e - t) / 0.2), outBlur = (1 - out) * L.base * 0.12;
+  ctx.save();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.direction = L.rtl ? 'rtl' : 'ltr';
+  for (const line of L.lines) {
+    // boxes first: each [group] grows with its revealed words
+    const groups = new Map();
+    for (const wd of line.words) {
+      if (wd.k !== 'box' || t < ts[wd.i]) continue;
+      const g = groups.get(wd.g) || { a: Infinity, b: -Infinity, fs: wd.fs, t0: ts[wd.i] };
+      g.a = Math.min(g.a, wd.cx - wd.ww / 2); g.b = Math.max(g.b, wd.cx + wd.ww / 2); g.t0 = Math.min(g.t0, ts[wd.i]); groups.set(wd.g, g);
+    }
+    for (const g of groups.values()) {
+      const p = ease(clamp01((t - g.t0) / 0.22)), padX = g.fs * 0.35, h = g.fs * 1.32, x = g.a - padX, w = (g.b - g.a + padX * 2);
+      ctx.save(); ctx.globalAlpha = out; ctx.filter = outBlur > 0.3 ? `blur(${outBlur.toFixed(1)}px)` : 'none';
+      ctx.fillStyle = brand;
+      const ww = w * p, x0 = L.rtl ? x + w - ww : x;   // wipes in from the reading side
+      ctx.beginPath();
+      if (gold) { const sk = h * 0.18; ctx.moveTo(x0 + sk, line.y - h / 2); ctx.lineTo(x0 + ww + sk, line.y - h / 2); ctx.lineTo(x0 + ww - sk, line.y + h / 2); ctx.lineTo(x0 - sk, line.y + h / 2); ctx.closePath(); }
+      else ctx.roundRect(x0, line.y - h / 2, ww, h, g.fs * 0.18);
+      ctx.fill(); ctx.restore();
+    }
+    for (const wd of line.words) {
+      const age = t - ts[wd.i];
+      if (age < 0) continue;
+      const big = isBig(wd.k), p = clamp01(age / (big ? 0.28 : 0.18)), e = ease(p);
+      const blur = (1 - p) * wd.fs * (big ? 0.2 : 0.14) + outBlur;
+      const dy = big ? (1 - e) * wd.fs * 0.55 : gold ? (1 - e) * wd.fs * 0.18 : 0, sc = big || gold ? 1 : 1 + 0.2 * (1 - e);
+      ctx.save();
+      ctx.globalAlpha = Math.min(e, out);
+      ctx.filter = blur > 0.3 ? `blur(${blur.toFixed(1)}px)` : 'none';
+      ctx.font = `${wd.wt} ${wd.fs}px Vazirmatn, sans-serif`;
+      ctx.translate(wd.cx, line.y + dy); ctx.scale(sc, sc);
+      if (wd.k !== 'box') { ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = wd.fs * (big ? 0.3 : 0.4); ctx.shadowOffsetY = wd.fs * 0.05; }
+      let fill = st.color || '#fff';
+      if (wd.k === 'box') fill = gold ? '#0b1d3a' : '#fff';
+      else if (big && gold) { const gr = ctx.createLinearGradient(0, -wd.fs / 2, 0, wd.fs / 2); gr.addColorStop(0, tint(brand, 0.8)); gr.addColorStop(0.5, brand); gr.addColorStop(1, tint(brand, -0.38)); fill = gr; }
+      ctx.fillStyle = fill; ctx.fillText(wd.w, 0, 0);
+      if (big && gold && age > 0.45 && age < 0.75) { ctx.shadowColor = 'transparent'; ctx.globalAlpha = Math.min(out, Math.sin(Math.PI * (age - 0.45) / 0.3) * 0.7); ctx.fillStyle = '#fff'; ctx.fillText(wd.w, 0, 0); }
+      ctx.restore();
+      if (wd.k === 'ul') {
+        const q = ease(clamp01((age - 0.12) / 0.35)), y = line.y + wd.fs * 0.58, len = wd.ww * q;
+        ctx.save(); ctx.globalAlpha = out; ctx.strokeStyle = brand; ctx.lineWidth = Math.max(2, wd.fs * 0.12); ctx.lineCap = 'round';
+        const x1 = L.rtl ? wd.cx + wd.ww / 2 : wd.cx - wd.ww / 2;
+        ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(L.rtl ? x1 - len : x1 + len, y); ctx.stroke(); ctx.restore();
+      }
+    }
+  }
+  ctx.restore();
+}
+
+// Draws the subtitles active at time t (output timeline, seconds). Same code for preview overlay and export.
+export function drawSubs(ctx, W, H, subs, t, st) {
+  const cur = subs.filter((s) => t >= s.s && t < s.e && String(s.t).trim());
+  if (!cur.length) return;
+  if (st.style === 'red' || st.style === 'gold') { for (const s of cur) drawKinetic(ctx, W, H, s, t, st); return; }
+  drawClassic(ctx, W, H, cur, st);
+}
+
+/** Look extras drawn over the picture: dark shade at the bottom (text reads without boxes), floating dust. */
+const frac = (x) => x - Math.floor(x);
+export function drawFx(ctx, W, H, t, fx) {
+  if (!fx) return;
+  if (fx.shade) {
+    const g = ctx.createLinearGradient(0, H * 0.38, 0, H);
+    g.addColorStop(0, 'rgba(4,10,28,0)'); g.addColorStop(1, 'rgba(4,10,28,.8)');
+    ctx.fillStyle = g; ctx.fillRect(0, H * 0.38, W, H * 0.62);
+  }
+  if (fx.dust) {
+    const S = Math.min(W, H) / 1080;
+    ctx.save(); ctx.fillStyle = '#fff';
+    for (let i = 0; i < 70; i++) {
+      const r1 = frac(Math.sin(i * 12.9898) * 43758.5453), r2 = frac(Math.sin(i * 78.233) * 12345.678), r3 = frac(Math.sin(i * 39.425) * 24634.6345);
+      const x = ((r1 * W + Math.sin(t * 0.35 + i) * 24 * S + t * 10 * S * (r2 - 0.5)) % W + W) % W;
+      const y = ((r2 * H - t * (8 + 22 * r3) * S) % H + H) % H;
+      ctx.globalAlpha = 0.15 + 0.45 * Math.abs(Math.sin(t * (0.5 + r3) + i));
+      ctx.beginPath(); ctx.arc(x, y, (0.7 + 2.3 * r3 * r3) * S * 2, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
 }
 
 /* ---------- overlay layers: text, emoji sticker, logo/image ---------- */
@@ -308,6 +476,41 @@ export async function frameAt(o, t, title) {
 /** Linear-interpolating sample at source time ts (s) from buffer that starts at b0 (s). */
 const sample = (ch, bs, b0, ts) => { const pos = (ts - b0) * bs, j = Math.max(0, Math.min(ch.length - 1, Math.floor(pos))), j2 = Math.min(j + 1, ch.length - 1), fr = pos - Math.floor(pos); return ch[j] * (1 - fr) + ch[j2] * fr; };
 
+/** Mix every clip's own sound onto the output timeline (speed, trims, cross-fades over overlaps) into L/R at rate SR. */
+async function mixOrig(clips, d, S, SR, vol, L, R, stop = () => {}) {
+  const n = clips.length, total_n = L.length;
+  for (let i = 0; i < n; i++) {
+    const c = clips[i], sp = c.speed || 1;
+    if (!c.info.hasAudio) continue;
+    const fin = i > 0 && d[i - 1] > 0 ? d[i - 1] : 0, fout = i < n - 1 && d[i] > 0 ? d[i] : 0, end = S[i] + len(c);
+    for await (const { buffer, timestamp } of new AudioBufferSink(c.info.a).buffers(c.trim[0], c.trim[1])) {
+      stop();
+      const bs = buffer.sampleRate, c0 = buffer.getChannelData(0), c1 = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : c0;
+      const g0 = S[i] + (timestamp - c.trim[0]) / sp, g1 = g0 + buffer.length / bs / sp;   // this buffer on the output timeline
+      const from = Math.max(Math.ceil(g0 * SR), Math.ceil(S[i] * SR)), to = Math.min(Math.floor(g1 * SR), Math.floor(end * SR), total_n);
+      for (let di = from; di < to; di++) {
+        const tl = di / SR, ts = c.trim[0] + (tl - S[i]) * sp;
+        const g = vol * (fin ? Math.min(1, (tl - S[i]) / fin) : 1) * (fout ? Math.min(1, (end - tl) / fout) : 1);
+        L[di] += sample(c0, bs, timestamp, ts) * g; R[di] += sample(c1, bs, timestamp, ts) * g;
+      }
+    }
+  }
+}
+
+/** The voice track of the whole edit as a 16 kHz mono 16-bit WAV (what speech recognisers expect). Times match the output timeline. */
+export async function speechWav(o) {
+  const clips = o.clips, { d, S, total } = plan(clips), sr = 16000;
+  if (!clips.some((c) => c.info.hasAudio)) throw new Error('no-audio');
+  const n = Math.ceil(total * sr), L = new Float32Array(n), R = new Float32Array(n);
+  await mixOrig(clips, d, S, sr, 1, L, R, () => { if (o.signal?.aborted) throw new DOMException('cancelled', 'AbortError'); });
+  const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const str = (off, x) => { for (let i = 0; i < x.length; i++) v.setUint8(off + i, x.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) { const x = Math.max(-1, Math.min(1, (L[i] + R[i]) / 2)); v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true); }
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
 /** Music ducking + loudness: pure functions on Float32 L/R, exported for tests. */
 export function duckGains(L, R, sr, { win = 0.05, attack = 0.08, release = 0.45, floor = 0.3 } = {}) {
   const n = Math.max(1, Math.round(sr * win)), m = Math.ceil(L.length / n), db = new Float32Array(m);
@@ -366,6 +569,7 @@ export async function render(o) {
       let B = null, p = 0;
       if (act.length > 1) { B = await fr.get(act[1], t, 1); p = Math.min(1, Math.max(0, (t - S[act[1]]) / d[act[0]])); }
       compose(ctx, W, H, A, B, p, clips[act[0]].tr?.type);
+      drawFx(ctx, W, H, t, o.fx);
       drawLayers(ctx, W, H, layers, t);
       drawSubs(ctx, W, H, o.subs, t, o.subStyle);
       await vSrc.add(k / FPS, 1 / FPS);
@@ -376,24 +580,8 @@ export async function render(o) {
 
     if (aSrc) {
       const total_n = Math.ceil(total * SR), L = new Float32Array(total_n), R = new Float32Array(total_n);
-      if (useOrig) {
-        for (let i = 0; i < n; i++) {
-          const c = clips[i], sp = c.speed || 1;
-          if (!c.info.hasAudio) continue;
-          const fin = i > 0 && d[i - 1] > 0 ? d[i - 1] : 0, fout = i < n - 1 && d[i] > 0 ? d[i] : 0, end = S[i] + len(c);
-          for await (const { buffer, timestamp } of new AudioBufferSink(c.info.a).buffers(c.trim[0], c.trim[1])) {
-            stop();
-            const bs = buffer.sampleRate, c0 = buffer.getChannelData(0), c1 = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : c0;
-            const g0 = S[i] + (timestamp - c.trim[0]) / sp, g1 = g0 + buffer.length / bs / sp;   // this buffer on the output timeline
-            const from = Math.max(Math.ceil(g0 * SR), Math.ceil(S[i] * SR)), to = Math.min(Math.floor(g1 * SR), Math.floor(end * SR), total_n);
-            for (let di = from; di < to; di++) {
-              const tl = di / SR, ts = c.trim[0] + (tl - S[i]) * sp;
-              const g = o.origVol * (fin ? Math.min(1, (tl - S[i]) / fin) : 1) * (fout ? Math.min(1, (end - tl) / fout) : 1);
-              L[di] += sample(c0, bs, timestamp, ts) * g; R[di] += sample(c1, bs, timestamp, ts) * g;
-            }
-          }
-        }
-      }
+      if (useOrig) await mixOrig(clips, d, S, SR, o.origVol, L, R, stop);
+
       if (useMusic) {
         const m = await new OfflineAudioContext(2, 1, SR).decodeAudioData(await o.music.arrayBuffer());
         const m0 = m.getChannelData(0), m1 = m.numberOfChannels > 1 ? m.getChannelData(1) : m0;

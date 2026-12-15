@@ -1,4 +1,4 @@
-import { probe, probeImage, render, supported, outSize, drawSubs, drawLayers, drawSafe, plan, len, thumb, speechParts, frameAt, TRANS, ANIMS, SPEEDS, MAX_TOTAL } from './engine.js';
+import { probe, probeImage, render, supported, outSize, drawSubs, drawFx, drawLayers, drawSafe, plan, len, thumb, speechParts, speechWav, frameAt, parseMarks, plainSub, TRANS, ANIMS, SPEEDS, MAX_TOTAL } from './engine.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -13,7 +13,7 @@ const LOOKS = {
   cool: { b: 1, c: 1.06, s: 0.95, g: 0, sep: 0 }, cine: { b: 0.96, c: 1.18, s: 0.88, g: 0, sep: 0.08 },
   bw: { b: 1, c: 1.12, s: 1, g: 1, sep: 0 }, vivid: { b: 1.03, c: 1.12, s: 1.35, g: 0, sep: 0 }, fade: { b: 1.08, c: 0.86, s: 0.8, g: 0, sep: 0.1 },
 };
-const st = { clips: [], sel: 0, aspect: 'orig', fit: 'crop', safe: false, look: { ...LOOKS.none }, subs: [], sub: { size: 5.2, pos: 'bottom', color: '#ffffff', bg: true },
+const st = { clips: [], sel: 0, aspect: 'orig', fit: 'crop', safe: false, look: { ...LOOKS.none }, subs: [], sub: { size: 5.2, pos: 'bottom', color: '#ffffff', bg: true, style: 'classic', brand: '#c8282d', align: 'right' }, fx: { shade: false, dust: false },
   layers: [], lsel: -1, music: null, musicVol: 0.35, origVol: 1, duck: true, loud: true, abort: null, result: null, cover: null };
 
 const vid = $('#vid'), pimg = $('#pimg'), cv = $('#ov'), ctx = cv.getContext('2d'), bg = $('#bgc'), bgx = bg.getContext('2d'), stage = $('#stage'), mus = new Audio();
@@ -115,6 +115,7 @@ function draw() {
   ctx.clearRect(0, 0, cv.width, cv.height);
   if (c && st.fit === 'blur') { const src = isImg(c) ? pimg : vid; bg.width = 48; bg.height = Math.round(48 * cv.height / cv.width); try { const sw = src.videoWidth || src.naturalWidth, sh = src.videoHeight || src.naturalHeight, k = Math.max(bg.width / sw, bg.height / sh); if (sw) bgx.drawImage(src, (bg.width - sw * k) / 2, (bg.height - sh * k) / 2, sw * k, sh * k); } catch { /* not ready */ } }
   const t = nowT();
+  drawFx(ctx, cv.width, cv.height, t, st.fx);
   drawLayers(ctx, cv.width, cv.height, st.layers, t, isImg(c) || vid.paused);
   drawSubs(ctx, cv.width, cv.height, st.subs, t, st.sub);
   if (st.lsel >= 0 && st.layers[st.lsel]?._box) { const b = st.layers[st.lsel]._box; ctx.save(); ctx.strokeStyle = '#38bdf8'; ctx.setLineDash([5, 4]); ctx.lineWidth = 2; ctx.strokeRect(b[0] - 3, b[1] - 3, b[2] + 6, b[3] + 6); ctx.restore(); }
@@ -267,7 +268,7 @@ function renderSubs() {
     const [a, b] = $$('input', r), t = $('textarea', r); t.value = s.t;
     a.onchange = () => { s.s = Math.max(0, +a.value); renderSubs(); };
     b.onchange = () => { s.e = Math.max(s.s + 0.2, +b.value); renderSubs(); };
-    t.oninput = () => { s.t = t.value; frame(); };
+    t.oninput = () => { if (Array.isArray(s.w) && s.w.length !== parseMarks(t.value).toks.length) delete s.w; s.t = t.value; frame(); };   // word times survive edits that keep the word count
     t.onfocus = () => seekTo(s.s);
     $('button', r).onclick = () => { st.subs.splice(i, 1); renderSubs(); };
     box.append(r);
@@ -297,9 +298,51 @@ $('#ssize').oninput = (e) => { st.sub.size = +e.target.value; frame(); };
 $$('[name=spos]').forEach((r) => r.onchange = () => { st.sub.pos = r.value; frame(); });
 $('#scol').oninput = (e) => { st.sub.color = e.target.value; frame(); };
 $('#sbg').onchange = (e) => { st.sub.bg = e.target.checked; frame(); };
+function subStyleUI() {
+  const kin = st.sub.style !== 'classic';
+  $('#kinRow').hidden = !kin; $('#sbgRow').hidden = kin;
+  $('#sbrand').value = st.sub.brand;
+}
+$$('[name=sstyle]').forEach((r) => r.onchange = () => {
+  st.sub.style = r.value;
+  if (r.value !== 'classic') { st.sub.brand = r.value === 'gold' ? '#f2c14e' : '#c8282d'; if (r.value === 'gold') { st.fx.shade = true; $('#fxShade').checked = true; } }
+  subStyleUI(); frame();
+});
+$('#sbrand').oninput = (e) => { st.sub.brand = e.target.value; frame(); };
+$$('[name=salign]').forEach((r) => r.onchange = () => { st.sub.align = r.value; frame(); });
+$('#fxShade').onchange = (e) => { st.fx.shade = e.target.checked; frame(); };
+$('#fxDust').onchange = (e) => { st.fx.dust = e.target.checked; frame(); };
+
+/* ---------- speech-synced subtitles by this server's Hermes ---------- */
+const auto = $('#autosub');
+if (auto && $('#subAuto')) {
+  const btn = $('#subAuto'), say = (t, busy) => { $('#subMsg').textContent = t; $('#subBar').hidden = !busy; };
+  const poll = (id) => fetch(auto.dataset.state.replace('ID', id), { credentials: 'same-origin' }).then((r) => r.json()).then(async (j) => {
+    if (j.state === 'waiting' || j.state === 'running') { say(j.state === 'waiting' ? 'در صف هرمس…' : 'هرمس در حال گوش دادن و هم‌زمان‌سازی است…', true); setTimeout(() => poll(id), 5000); return; }
+    btn.disabled = false;
+    if (j.state !== 'done') return say(j.error || 'ناموفق بود', false);
+    const got = await (await fetch(j.src, { credentials: 'same-origin' })).json();
+    st.subs = (got.subs || []).filter((x) => x && x.t);
+    if (st.sub.style === 'classic') { st.sub.style = 'red'; st.sub.brand = '#c8282d'; const r = $('[name=sstyle][value=red]'); if (r) r.checked = true; subStyleUI(); }
+    renderSubs(); say(`${fa(st.subs.length)} خط زیرنویس هم‌زمان با صدا ساخته شد`, false);
+  }).catch(() => setTimeout(() => poll(id), 10000));
+  btn.onclick = async () => {
+    if (!st.clips.length) return say('اول ویدیو را باز کنید', false);
+    btn.disabled = true; say('در حال آماده کردن صدای ویدیو…', true);
+    try {
+      const wav = await speechWav(job(0)), fd = new FormData();
+      fd.append('kind', 'subs'); fd.append('prompt', $('#subScript').value.trim()); fd.append('duration', plan(st.clips).total.toFixed(2)); fd.append('audio', wav, 'voice.wav');
+      say('در حال ارسال صدا…', true);
+      const r = await fetch(auto.dataset.action, { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRFToken': auto.dataset.csrf }, body: fd });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || 'ناموفق بود');
+      poll(j.id);
+    } catch (e) { btn.disabled = false; say(e.message === 'no-audio' ? 'این ویدیو صدا ندارد' : e.message || 'ناموفق بود', false); }
+  };
+}
 $('#srtOut').onclick = () => {
   const p = (n, w = 2) => String(n).padStart(w, '0'), tc = (t) => { const ms = Math.round(t * 1000); return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`; };
-  const txt = st.subs.filter((s) => s.t.trim()).map((s, i) => `${i + 1}\n${tc(s.s)} --> ${tc(s.e)}\n${s.t}\n`).join('\n');
+  const txt = st.subs.filter((s) => s.t.trim()).map((s, i) => `${i + 1}\n${tc(s.s)} --> ${tc(s.e)}\n${plainSub(s.t)}\n`).join('\n');
   dl(new Blob(['\uFEFF' + txt], { type: 'text/plain' }), 'subtitles.srt');
 };
 
@@ -316,7 +359,7 @@ $('#duck').onchange = (e) => { st.duck = e.target.checked; };
 $('#loud').onchange = (e) => { st.loud = e.target.checked; };
 
 /* ---------- cover (reel thumbnail) ---------- */
-const job = (scale) => ({ clips: st.clips.map((c) => ({ info: c.info, trim: c.trim, speed: c.speed, kb: c.kb, tr: c.tr })), aspect: st.aspect, fit: st.fit, filter: st.look, subs: st.subs, subStyle: st.sub,
+const job = (scale) => ({ clips: st.clips.map((c) => ({ info: c.info, trim: c.trim, speed: c.speed, kb: c.kb, tr: c.tr })), aspect: st.aspect, fit: st.fit, filter: st.look, subs: st.subs, subStyle: st.sub, fx: st.fx,
   layers: st.layers, music: st.music, musicVol: st.musicVol, origVol: st.origVol, duck: st.duck, loud: st.loud, scale });
 $('#coverGo').onclick = async () => {
   const b = $('#coverGo'); b.disabled = true;
