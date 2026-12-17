@@ -10,3 +10,4 @@ frontend/node_modules/
 .hermes/
 .coverage
 docker-compose.override.yml
+demo/site/

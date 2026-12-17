@@ -9,7 +9,10 @@
 
 [English](#english) &nbsp;|&nbsp; [فارسی](#فارسی) &nbsp;|&nbsp; Docs: [Install](docs/install.md) · [Zernio](docs/zernio.md) · [Backup](docs/backup.md) · [Troubleshooting](docs/troubleshooting.md) · [Changelog](CHANGELOG.md)
 
-<img src="docs/screenshots/dashboard-light.webp" width="49%" alt="Dashboard light"> <img src="docs/screenshots/dashboard-dark.webp" width="49%" alt="Dashboard dark">
+<a href="https://babak021.github.io/testagram/"><img src="docs/screenshots/dashboard-light.webp" width="49%" alt="Dashboard light"></a> <a href="https://babak021.github.io/testagram/"><img src="docs/screenshots/dashboard-dark.webp" width="49%" alt="Dashboard dark"></a>
+
+### [▶ Live demo · نسخهٔ نمایشی آنلاین](https://babak021.github.io/testagram/)
+<sub>The real panel, rendered with fictional data (a made-up coffee shop): click through every page, switch light/dark, try the video editor and image maker in your browser. Nothing is sent anywhere. · همان پنل واقعی با داده‌های ساختگی؛ همهٔ صفحه‌ها، حالت تیره/روشن و ادیتور ویدیو و عکس‌ساز را امتحان کنید.</sub>
 
 </div>
 
@@ -29,7 +32,7 @@ One panel, one server, your data. Humans-like auto replies (typing delays, rest 
 | Inbox | Instagram (direct / story / comment), WhatsApp, Telegram; manual replies pause the bot for that chat |
 | WhatsApp | Exact two-way mirror: history, messages typed on the phone, ticks, edits, deletions |
 | Scheduling | Posts, carousels, reels, stories and trial reels with cover and exact time |
-| Studio | Video editor that runs in your browser (nothing is rendered on the server) |
+| Studio | Video editor (kinetic word-by-word subtitles synced to the voice, filters, transitions, layers) and image maker; both run in your browser, nothing is rendered on the server. Optional AI image/video/subtitles through your own Hermes |
 | Customers | Stages, contact info, tags, notes, follow-up dates, statistics (no invoices on purpose) |
 | Analytics | Reach, engagement, health score, best times, optional AI report |
 | Safety | Login lockout, forced re-login on browser restart, encrypted stored keys, container hardening |
@@ -134,6 +137,26 @@ Docker itself and the folder `/root/direct-panel-backups` are not removed.
 <img src="docs/screenshots/campaigns-light.webp" width="49%" alt="Campaigns light"> <img src="docs/screenshots/campaigns-dark.webp" width="49%" alt="Campaigns dark">
 
 </details>
+<details><summary><b>Campaign builder</b></summary>
+
+<img src="docs/screenshots/campaign-edit-light.webp" width="49%" alt="Campaign builder light"> <img src="docs/screenshots/campaign-edit-dark.webp" width="49%" alt="Campaign builder dark">
+
+</details>
+<details><summary><b>Scheduler</b></summary>
+
+<img src="docs/screenshots/scheduler-light.webp" width="49%" alt="Scheduler light"> <img src="docs/screenshots/scheduler-dark.webp" width="49%" alt="Scheduler dark">
+
+</details>
+<details><summary><b>Studio · video editor</b></summary>
+
+<img src="docs/screenshots/studio-editor-light.webp" width="49%" alt="Studio · video editor light"> <img src="docs/screenshots/studio-editor-dark.webp" width="49%" alt="Studio · video editor dark">
+
+</details>
+<details><summary><b>Studio · image maker</b></summary>
+
+<img src="docs/screenshots/studio-images-light.webp" width="49%" alt="Studio · image maker light"> <img src="docs/screenshots/studio-images-dark.webp" width="49%" alt="Studio · image maker dark">
+
+</details>
 <details><summary><b>Instagram inbox</b></summary>
 
 <img src="docs/screenshots/inbox-light.webp" width="49%" alt="Instagram inbox light"> <img src="docs/screenshots/inbox-dark.webp" width="49%" alt="Instagram inbox dark">
@@ -144,9 +167,14 @@ Docker itself and the folder `/root/direct-panel-backups` are not removed.
 <img src="docs/screenshots/whatsapp-light.webp" width="49%" alt="WhatsApp mirror light"> <img src="docs/screenshots/whatsapp-dark.webp" width="49%" alt="WhatsApp mirror dark">
 
 </details>
-<details><summary><b>Customers (small CRM)</b></summary>
+<details><summary><b>Customers</b></summary>
 
-<img src="docs/screenshots/customers-light.webp" width="49%" alt="Customers (small CRM) light"> <img src="docs/screenshots/customers-dark.webp" width="49%" alt="Customers (small CRM) dark">
+<img src="docs/screenshots/customers-light.webp" width="49%" alt="Customers light"> <img src="docs/screenshots/customers-dark.webp" width="49%" alt="Customers dark">
+
+</details>
+<details><summary><b>Customer profile</b></summary>
+
+<img src="docs/screenshots/customer-light.webp" width="49%" alt="Customer profile light"> <img src="docs/screenshots/customer-dark.webp" width="49%" alt="Customer profile dark">
 
 </details>
 <details><summary><b>Analytics</b></summary>
@@ -154,14 +182,14 @@ Docker itself and the folder `/root/direct-panel-backups` are not removed.
 <img src="docs/screenshots/analytics-light.webp" width="49%" alt="Analytics light"> <img src="docs/screenshots/analytics-dark.webp" width="49%" alt="Analytics dark">
 
 </details>
-<details><summary><b>Update from GitHub</b></summary>
+<details><summary><b>Post analytics</b></summary>
 
-<img src="docs/screenshots/settings-update-light.webp" width="49%" alt="Update from GitHub light"> <img src="docs/screenshots/settings-update-dark.webp" width="49%" alt="Update from GitHub dark">
+<img src="docs/screenshots/post-analytics-light.webp" width="49%" alt="Post analytics light"> <img src="docs/screenshots/post-analytics-dark.webp" width="49%" alt="Post analytics dark">
 
 </details>
-<details><summary><b>Campaign backup & transfer</b></summary>
+<details><summary><b>Connections</b></summary>
 
-<img src="docs/screenshots/settings-backup-light.webp" width="49%" alt="Campaign backup & transfer light"> <img src="docs/screenshots/settings-backup-dark.webp" width="49%" alt="Campaign backup & transfer dark">
+<img src="docs/screenshots/settings-light.webp" width="49%" alt="Connections light"> <img src="docs/screenshots/settings-dark.webp" width="49%" alt="Connections dark">
 
 </details>
 
@@ -315,19 +343,44 @@ direct-panel uninstall --purge    # همه‌چیز را پاک می‌کند (�
 <img src="docs/screenshots/campaigns-light.webp" width="49%" alt="Campaigns light"> <img src="docs/screenshots/campaigns-dark.webp" width="49%" alt="Campaigns dark">
 
 </details>
+<details><summary><b>سازندهٔ کمپین</b></summary>
+
+<img src="docs/screenshots/campaign-edit-light.webp" width="49%" alt="Campaign builder light"> <img src="docs/screenshots/campaign-edit-dark.webp" width="49%" alt="Campaign builder dark">
+
+</details>
+<details><summary><b>زمان‌بندی</b></summary>
+
+<img src="docs/screenshots/scheduler-light.webp" width="49%" alt="Scheduler light"> <img src="docs/screenshots/scheduler-dark.webp" width="49%" alt="Scheduler dark">
+
+</details>
+<details><summary><b>استودیو · ادیتور ویدیو</b></summary>
+
+<img src="docs/screenshots/studio-editor-light.webp" width="49%" alt="Studio · video editor light"> <img src="docs/screenshots/studio-editor-dark.webp" width="49%" alt="Studio · video editor dark">
+
+</details>
+<details><summary><b>استودیو · عکس‌ساز</b></summary>
+
+<img src="docs/screenshots/studio-images-light.webp" width="49%" alt="Studio · image maker light"> <img src="docs/screenshots/studio-images-dark.webp" width="49%" alt="Studio · image maker dark">
+
+</details>
 <details><summary><b>صندوق پیام اینستاگرام</b></summary>
 
 <img src="docs/screenshots/inbox-light.webp" width="49%" alt="Instagram inbox light"> <img src="docs/screenshots/inbox-dark.webp" width="49%" alt="Instagram inbox dark">
 
 </details>
-<details><summary><b>آینهٔ کامل واتس‌اپ</b></summary>
+<details><summary><b>آینهٔ واتس‌اپ</b></summary>
 
 <img src="docs/screenshots/whatsapp-light.webp" width="49%" alt="WhatsApp mirror light"> <img src="docs/screenshots/whatsapp-dark.webp" width="49%" alt="WhatsApp mirror dark">
 
 </details>
-<details><summary><b>مشتریان (CRM کوچک)</b></summary>
+<details><summary><b>مشتریان</b></summary>
 
-<img src="docs/screenshots/customers-light.webp" width="49%" alt="Customers (small CRM) light"> <img src="docs/screenshots/customers-dark.webp" width="49%" alt="Customers (small CRM) dark">
+<img src="docs/screenshots/customers-light.webp" width="49%" alt="Customers light"> <img src="docs/screenshots/customers-dark.webp" width="49%" alt="Customers dark">
+
+</details>
+<details><summary><b>پروندهٔ مشتری</b></summary>
+
+<img src="docs/screenshots/customer-light.webp" width="49%" alt="Customer profile light"> <img src="docs/screenshots/customer-dark.webp" width="49%" alt="Customer profile dark">
 
 </details>
 <details><summary><b>آنالیز</b></summary>
@@ -335,14 +388,14 @@ direct-panel uninstall --purge    # همه‌چیز را پاک می‌کند (�
 <img src="docs/screenshots/analytics-light.webp" width="49%" alt="Analytics light"> <img src="docs/screenshots/analytics-dark.webp" width="49%" alt="Analytics dark">
 
 </details>
-<details><summary><b>به‌روزرسانی از GitHub</b></summary>
+<details><summary><b>آنالیز پست</b></summary>
 
-<img src="docs/screenshots/settings-update-light.webp" width="49%" alt="Update from GitHub light"> <img src="docs/screenshots/settings-update-dark.webp" width="49%" alt="Update from GitHub dark">
+<img src="docs/screenshots/post-analytics-light.webp" width="49%" alt="Post analytics light"> <img src="docs/screenshots/post-analytics-dark.webp" width="49%" alt="Post analytics dark">
 
 </details>
-<details><summary><b>پشتیبان و انتقال کمپین‌ها</b></summary>
+<details><summary><b>اتصال‌ها</b></summary>
 
-<img src="docs/screenshots/settings-backup-light.webp" width="49%" alt="Campaign backup & transfer light"> <img src="docs/screenshots/settings-backup-dark.webp" width="49%" alt="Campaign backup & transfer dark">
+<img src="docs/screenshots/settings-light.webp" width="49%" alt="Connections light"> <img src="docs/screenshots/settings-dark.webp" width="49%" alt="Connections dark">
 
 </details>
 
