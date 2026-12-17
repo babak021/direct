@@ -195,8 +195,9 @@ def main():
     LOAD_CLIP = ("<script>addEventListener('load',function(){fetch('assets/sample.mp4').then(function(r){return r.blob()}).then(function(b){var d=new DataTransfer();"
                  "d.items.add(new File([b],'narenj-reel.mp4',{type:'video/mp4'}));var i=document.getElementById('pick');i.files=d.files;i.dispatchEvent(new Event('change',{bubbles:true}))})})</script>")
     LOAD_TPL = ("<script>addEventListener('load',function(){setTimeout(function(){var b=document.querySelector('#tpls .tpl');if(b){window.confirm=function(){return true};b.click()}},500)})</script>")
-    BANNER = ('<div id="demo-bar" dir="rtl" style="position:fixed;inset:0 auto auto 50%;transform:translateX(-50%);z-index:99999;background:#1f1633;color:#fff;font:600 11px Vazirmatn,sans-serif;pointer-events:none;'
-              'padding:4px 14px;border-radius:0 0 12px 12px;opacity:.9">نسخهٔ نمایشی · داده‌ها ساختگی است</div>')
+    BANNER = ('<style>#demo-bar{position:fixed;inset:auto auto 10px 10px;z-index:99999;background:#1f1633;color:#fff;font:600 11px Vazirmatn,sans-serif;'
+              'padding:5px 12px;border-radius:999px;opacity:.85;pointer-events:none}@media(max-width:760px){#demo-bar{display:none}}</style>'
+              '<div id="demo-bar" dir="rtl">نسخهٔ نمایشی · داده‌ها ساختگی است</div>')
     for name, h in html.items():
         h = re.sub(r"<script>\(function\(\)\{try\{var L=localStorage.*?</script>", "", h, count=1, flags=re.S)       # idle-logout guard: not needed offline
         h = re.sub(r'<script src="/static/js/htmx\.min\.js"[^>]*></script>', "", h)

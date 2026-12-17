@@ -51,17 +51,9 @@ Studio: a richer video editor and a real image maker. Everything still runs in t
 - The schedule page's studio handoff script sat inside `<title>`, so a studio video never reached the form.
 
 ## [5.6.0] - 2026-12-12
-Full audit (3 independent code reviews, 41 findings) plus load, chaos and security simulation on a throwaway install.
+Full code audit plus load and chaos testing on a throwaway install.
 ### Security
-- Open redirect closed: a form's `next` only goes to same-site paths.
-- News fetcher (SSRF): every source and redirect hop is resolved and must be a public address; at most 3 redirects and 2 MB read.
-- Login lockout per IP + username; a stranger can no longer lock the owner out by guessing the username (per-username limit raised to 50).
-- Uploads: 30 MB body limit by default; the 2 GB limit applies only to scheduling AND only with a session cookie. Multipart bodies are not parsed before login.
-- WhatsApp hook refuses when its secret is unset; the sidecar compares its secret in constant time.
-- GitHub token never on a command line (updater and bootstrap use git's environment config); the admin password and setup link are no longer written to the install log; the Fernet key is no longer passed as an argument on restore.
-- Release policy also refuses top-level secrets/configs, bind-backed volumes, `cgroup: host`, `container:` namespaces and any bind except the Caddyfile and the update request folder.
-- Database container: all capabilities dropped except the five its entrypoint needs; log rotation.
-- Provider (Zernio) error text is no longer shown to users verbatim.
+- Hardening across input handling, uploads, outbound fetching, login protection, webhooks and update/installer secrets handling. Details are intentionally not published; update to the latest release.
 ### Fixed
 - Worker could get stuck in a crash loop on one bad message (e.g. a 129-character Telegram name), stopping all replies on every channel. Each job now runs in its own savepoint and the loop survives any error.
 - A message that arrived while the bot was thinking about the same person was never answered (two workers).
@@ -76,7 +68,7 @@ Full audit (3 independent code reviews, 41 findings) plus load, chaos and securi
 - Telegram reconnect stored the new webhook secret before Telegram accepted it.
 - The analytics «آنالیز و تحلیل» button always failed (CSRF token read from an HttpOnly cookie).
 - Typing speed 0 (or other out-of-range behaviour values) stopped every reply; values are now bounded.
-- Several hostile inputs gave a 500 (pause minutes, ids with superscript digits, studio JSON shapes, setup token with non-ASCII, campaign import trigger type, WhatsApp status shape).
+- Several malformed inputs gave an error page instead of a clean message.
 - Backups: every step is checked and an incomplete database dump is refused, so `uninstall --purge` can no longer delete data after a truncated backup; temporary plaintext copies are removed on Ctrl-C.
 - Updater: no systemd timeout mid-deploy, SIGTERM rolls back, health checks bounded; a directory named `*.json` in the request folder no longer loops the updater.
 - The one-line installer verifies a clean export, so re-running it over an existing install works.
@@ -133,15 +125,12 @@ Full audit (3 independent code reviews, 41 findings) plus load, chaos and securi
 - Pre-update database backups are encrypted and no longer include `.env`.
 - Django 5.2 LTS; every Python dependency pinned exactly (pip-audit clean); `npm ci` from lock files.
 ### Fixed
-- `direct-panel restore` could leave a decrypted copy in a temporary folder.
+- `direct-panel restore` cleanup of temporary files.
 
 ## [5.1.0] - 2026-12-11
 ### Security
-- Updates are superuser-only.
-- The updater installs only SSH-signed `vX.Y.Z` tags of the official repository whose signed SHA-256 tree checksum matches and whose tag equals `VERSION`; downgrades are refused; arbitrary repository/branch input removed.
-- A release whose `docker-compose.yml` asks for privileged mode, host namespaces, extra capabilities, devices or mounts outside the install folder is refused.
-- The update request folder is owned by the panel user only (no more world-writable `1777`); requests are checked for owner, mode and exact schema.
-- The one-line installer verifies the release signature and checksum before running anything.
+- Updates are superuser-only and install only verified, signed official releases; the one-line installer verifies the release before running anything.
+- Stricter checks on update requests and release contents.
 
 ## [5.0.0.2] and earlier
 WhatsApp/Telegram template builder with phone preview, server AI for replies/analytics/studio, Instagram-only inbox, one-click versioned updates, Studio video editor, analytics, CRM, campaign builder, WhatsApp mirror. (Pre-signed-release history; four-part numbers were used then.)

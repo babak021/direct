@@ -42,7 +42,7 @@ Healthy means:
 
 ### a) Message flow (identical for all three)
 `hook → event → think → pace`
-1. **hook:** the message reaches `/hooks/zernio/`, `/hooks/wa/` (internal network only) or `/hooks/tg/<id>/`. Each event is processed once.
+1. **hook:** the message reaches the webhook of its channel. Each event is processed once.
 2. **event:** contact and message are stored; consecutive messages from one contact wait a few seconds and are merged.
 3. **think:** the matching campaign is chosen. A stop word → contact `opted_out`, never messaged again. A contact in `human` mode (an operator is replying by hand) → the bot stays silent. One reminder per person per campaign.
 4. **pace:** human-like sending (3-c), at most one message per account per cycle.
@@ -72,7 +72,7 @@ Campaign kinds: keyword in message, first message, post comment, live comment, s
 - **Never** press WhatsApp "reconnect / logout": it logs the number out and wipes the session.
 
 **Telegram (max 1 bot)**
-- The bot is added with a token; the webhook `/hooks/tg/<id>/` is registered with its own secret. A wrong secret returns 403.
+- The bot is added with a token; its webhook is registered automatically with its own secret.
 - Symptoms and causes:
   - Bot silent and no incoming message recorded → the webhook is not arriving. Telegram accepts webhooks only on ports 443, 80, 88, 8443 and a valid HTTPS certificate; a bare IP with a self-signed certificate usually fails and a real domain is needed.
   - Account `DOWN` → token revoked or bot deleted; **owner's job:** new token in Settings → Connections.

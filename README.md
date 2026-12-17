@@ -35,7 +35,7 @@ One panel, one server, your data. Humans-like auto replies (typing delays, rest 
 | Studio | Video editor (kinetic word-by-word subtitles synced to the voice, filters, transitions, layers) and image maker; both run in your browser, nothing is rendered on the server. Optional AI image/video/subtitles through your own Hermes |
 | Customers | Stages, contact info, tags, notes, follow-up dates, statistics (no invoices on purpose) |
 | Analytics | Reach, engagement, health score, best times, optional AI report |
-| Safety | Login lockout, forced re-login on browser restart, encrypted stored keys, container hardening |
+| Safety | Login protection, encrypted stored keys, encrypted backups, signed updates |
 | Operations | One-line install, in-panel update from GitHub with automatic rollback, one-file backup/restore |
 
 ## Requirements
@@ -68,7 +68,7 @@ The script downloads the newest **signed release** (`vX.Y.Z`), verifies its sign
 Non-interactive (automation):
 
 ```bash
-export DIRECT_ADMIN_PASSWORD='Str0ng#Pass'  DIRECT_ZERNIO_KEY='…'  DIRECT_TG_TOKEN='…'
+export DIRECT_ADMIN_PASSWORD='<a-strong-password>'  DIRECT_ZERNIO_KEY='…'  DIRECT_TG_TOKEN='…'
 bash <(curl -fsSL https://raw.githubusercontent.com/babak021/testagram/main/install.sh) \
   --lang en --domain panel.example.com --tz Europe/Berlin --admin-user admin --yes
 ```
@@ -112,7 +112,7 @@ Maintainers, publishing a release: bump `VERSION` (`MAJOR.MINOR.PATCH`), add a `
 
 Full guide incl. a restore drill: [docs/backup.md](docs/backup.md).
 
-`direct-panel backup` writes one file (default folder `/root/direct-panel-backups`, mode 600). It contains your **secrets and the WhatsApp session**: store it somewhere private. `direct-panel restore FILE` replaces the database, media and WhatsApp session, keeps the file's encryption key so stored API keys stay readable, and re-registers the Zernio webhook. Move to a new server: install, then restore.
+`direct-panel backup` writes one private file (default folder is printed by the command). It contains your **secrets and the WhatsApp session**: store it somewhere private. `direct-panel restore FILE` replaces the database, media and WhatsApp session, keeps the file's encryption key so stored API keys stay readable, and re-registers the Zernio webhook. Move to a new server: install, then restore.
 
 Only campaigns (not people/messages)? **Settings → General** (campaign export / import cards) moves campaigns as a JSON file between panels.
 
@@ -123,7 +123,7 @@ direct-panel uninstall            # stops and removes containers/images; DATA IS
 direct-panel uninstall --purge    # removes everything incl. database, media and the folder; saves a final backup first
 ```
 
-Docker itself and the folder `/root/direct-panel-backups` are not removed.
+Docker itself and your backups folder are not removed.
 
 ## Gallery
 
@@ -206,10 +206,9 @@ Docker itself and the folder `/root/direct-panel-backups` are not removed.
 
 ## Security notes
 
-- Secrets live only in `.env` (root, mode 600) and encrypted in the database; they are masked in logs. Backups are encrypted to your own key.
-- Containers run as non-root with all capabilities dropped, read-only filesystems, resource limits and pinned image digests.
-- The update service runs on the host; the panel container has no Docker/git/root and can only drop a small request file. Only signed releases are installed.
-- Logins, lockouts and admin changes are recorded in **Settings → Admins → Security events**.
+- Secrets are stored encrypted, masked in logs, and never shipped in this repository. Backups are encrypted to your own key.
+- Updates install only from signed releases of this repository.
+- Sign-ins and admin changes are recorded in **Settings → Admins → Security events**.
 - This repository contains no keys, accounts, customer data or server addresses.
 
 ## Disclaimer
@@ -241,7 +240,7 @@ MIT, see [LICENSE](LICENSE). Third-party components and their licences: [THIRD_P
 | استودیو | ویرایشگر ویدیو که داخل مرورگر شما اجرا می‌شود (روی سرور رندر نمی‌شود) |
 | مشتریان | مرحله، اطلاعات تماس، برچسب، یادداشت، تاریخ پیگیری و آمار (عمداً بدون فاکتور) |
 | آنالیز | ریچ، تعامل، امتیاز سلامت، بهترین زمان‌ها و گزارش اختیاری با هوش مصنوعی |
-| امنیت | قفل ورود، ورود دوباره پس از بستن مرورگر، رمزنگاری کلیدها، کانتینرهای سخت‌شده |
+| امنیت | محافظت ورود، رمزنگاری کلیدها، پشتیبان رمزشده، به‌روزرسانی امضاشده |
 | عملیات | نصب با یک خط، به‌روزرسانی از GitHub با بازگشت خودکار، پشتیبان و بازیابی تک‌فایل |
 
 ## پیش‌نیازها
@@ -274,7 +273,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/babak021/testagram/main/inst
 نصب بدون سؤال (برای اتوماسیون):
 
 ```bash
-export DIRECT_ADMIN_PASSWORD='Str0ng#Pass'  DIRECT_ZERNIO_KEY='…'  DIRECT_TG_TOKEN='…'
+export DIRECT_ADMIN_PASSWORD='<a-strong-password>'  DIRECT_ZERNIO_KEY='…'  DIRECT_TG_TOKEN='…'
 bash <(curl -fsSL https://raw.githubusercontent.com/babak021/testagram/main/install.sh) \
   --lang fa --domain panel.example.com --tz Asia/Tehran --admin-user admin --yes
 ```
@@ -318,7 +317,7 @@ direct-panel uninstall [--purge]       حذف پنل (پایین‌تر توضی
 
 راهنمای کامل همراه با تمرین بازیابی: [docs/backup.md](docs/backup.md).
 
-`direct-panel backup` یک فایل می‌سازد (پوشهٔ پیش‌فرض `/root/direct-panel-backups`، دسترسی ۶۰۰). این فایل **کلیدها و نشست واتس‌اپ** را دارد؛ جای خصوصی نگه دارید. `direct-panel restore FILE` دیتابیس، رسانه و نشست واتس‌اپ را جایگزین می‌کند، کلید رمزنگاری همان فایل را نگه می‌دارد تا کلیدهای ذخیره‌شده خوانا بمانند و وبهوک زرنیو را دوباره ثبت می‌کند. انتقال به سرور جدید: نصب، سپس بازیابی.
+`direct-panel backup` یک فایل خصوصی می‌سازد (پوشهٔ پیش‌فرض را خود دستور نشان می‌دهد). این فایل **کلیدها و نشست واتس‌اپ** را دارد؛ جای خصوصی نگه دارید. `direct-panel restore FILE` دیتابیس، رسانه و نشست واتس‌اپ را جایگزین می‌کند، کلید رمزنگاری همان فایل را نگه می‌دارد تا کلیدهای ذخیره‌شده خوانا بمانند و وبهوک زرنیو را دوباره ثبت می‌کند. انتقال به سرور جدید: نصب، سپس بازیابی.
 
 فقط کمپین‌ها (نه افراد و پیام‌ها)؟ **تنظیمات ← عمومی** (کارت‌های ورود و خروجی کمپین‌ها): انتقال کمپین‌ها با فایل JSON بین پنل‌ها.
 
@@ -329,7 +328,7 @@ direct-panel uninstall            # کانتینرها و ایمیج‌ها حذ
 direct-panel uninstall --purge    # همه‌چیز را پاک می‌کند (دیتابیس، رسانه، پوشه)؛ اول یک پشتیبان نهایی می‌گیرد
 ```
 
-خود Docker و پوشهٔ `/root/direct-panel-backups` حذف نمی‌شوند.
+خود Docker و پوشهٔ پشتیبان‌های شما حذف نمی‌شوند.
 
 ## گالری
 
@@ -412,10 +411,9 @@ direct-panel uninstall --purge    # همه‌چیز را پاک می‌کند (�
 
 ## نکات امنیتی
 
-- کلیدها فقط در `.env` (root، دسترسی ۶۰۰) و رمزنگاری‌شده در دیتابیس‌اند و در لاگ‌ها پوشانده می‌شوند. پشتیبان‌ها با کلید خود شما رمز می‌شوند.
-- کانتینرها بدون root، بدون capability، با فایل‌سیستم فقط‌خواندنی، سقف منابع و ایمیج‌های قفل‌شده با digest اجرا می‌شوند.
-- سرویس به‌روزرسانی روی هاست اجرا می‌شود؛ کانتینر پنل docker و git و root ندارد و فقط یک فایل درخواست کوچک می‌گذارد. فقط نسخه‌های امضاشده نصب می‌شوند.
-- ورودها، قفل ورود و تغییر ادمین‌ها در **تنظیمات ← ادمین‌ها ← رویدادهای امنیتی** ثبت می‌شود.
+- کلیدها رمزنگاری‌شده نگه‌داری می‌شوند، در لاگ‌ها پوشانده می‌شوند و هرگز در این مخزن نیستند. پشتیبان‌ها با کلید خود شما رمز می‌شوند.
+- به‌روزرسانی فقط از نسخه‌های امضاشدهٔ همین مخزن نصب می‌شود.
+- ورودها و تغییر ادمین‌ها در **تنظیمات ← ادمین‌ها ← رویدادهای امنیتی** ثبت می‌شود.
 - این مخزن کلید، حساب، داده مشتری یا آدرس سرور شخصی ندارد.
 
 ## سلب مسئولیت

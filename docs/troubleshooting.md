@@ -18,8 +18,8 @@ Installer log: `/var/log/direct-panel-install.log`. A monitoring tool can poll `
 | Browser: certificate error / site unreachable | DNS not pointing to the server, or port 80/443 closed | fix the A record, open 80 and 443 (cloud firewall too), wait a minute; `direct-panel logs caddy` shows ACME errors |
 | Installer: "port is already used" | another web server or a VPN on 80/443 | stop it, or use `--https-port 8443` (a domain still needs 80) |
 | Installer: cannot reach Docker Hub / PyPI / npm | restricted network | `--docker-mirror https://your-mirror`, or check DNS and outbound HTTPS |
-| `/setup/` says locked | the link was opened without its token, or a super admin already exists | use the full printed link; it works once. Forgot it: `grep ^SETUP_TOKEN= .env` (only while no user exists) |
-| "Too many failed attempts" on login | 5 wrong passwords for that IP or username | wait 15 minutes; see **Settings → Admins → Security events** |
+| `/setup/` says locked | the link was opened without its token, or a super admin already exists | use the full link printed at the end of the install. Lost it: run the installer again on the same folder (it repairs without touching data) |
+| "Too many failed attempts" on login | repeated wrong passwords | wait a while and try again; the owner can review **Settings → Admins → Security events** |
 | Instagram account shows "needs reconnection" | the Instagram session expired | owner: Settings → Connections → Reconnect |
 | Instagram messages not arriving | webhook not registered or no trusted HTTPS | see [zernio.md](zernio.md) |
 | WhatsApp stays `connecting`, log shows `428` | WhatsApp rejects this datacenter IP (not a code problem) | route the sidecar through a residential proxy or Cloudflare WARP in `docker-compose.override.yml` (the updater never touches it), or use another host |
@@ -47,8 +47,8 @@ Still stuck? Open an issue with the output of `direct-panel health` (it contains
 - **خطای گواهی یا باز نشدن سایت**: DNS به سرور اشاره نمی‌کند یا پورت ۸۰/۴۴۳ بسته است. رکورد A را درست کنید، ۸۰ و ۴۴۳ را باز کنید (فایروال سرویس ابری هم)، یک دقیقه صبر کنید؛ `direct-panel logs caddy` خطای ACME را نشان می‌دهد.
 - **«پورت اشغال است» در نصب**: وب‌سرور دیگر یا VPN روی ۸۰/۴۴۳. آن را متوقف کنید یا `--https-port 8443` بدهید (دامنه همچنان ۸۰ را لازم دارد).
 - **دسترسی به Docker Hub / PyPI / npm نیست**: شبکهٔ محدود؛ `--docker-mirror https://your-mirror` یا بررسی DNS و HTTPS خروجی.
-- **صفحهٔ `/setup/` قفل است**: لینک بدون توکن باز شده یا سوپرادمین از قبل ساخته شده. لینک کامل چاپ‌شده را باز کنید؛ فقط یک‌بار کار می‌کند. اگر گم شده: `grep ^SETUP_TOKEN= .env` (فقط تا وقتی هیچ کاربری نیست).
-- **«تعداد تلاش‌های ناموفق زیاد است»**: ۵ رمز اشتباه برای آن آی‌پی یا نام کاربری؛ ۱۵ دقیقه صبر کنید. جزئیات در **تنظیمات ← ادمین‌ها ← رویدادهای امنیتی**.
+- **صفحهٔ `/setup/` قفل است**: لینک بدون توکن باز شده یا سوپرادمین از قبل ساخته شده. لینک کاملی را که آخر نصب چاپ شد باز کنید. اگر گم شد: نصب‌کننده را دوباره روی همان پوشه اجرا کنید (بدون دست‌زدن به داده‌ها ترمیم می‌کند).
+- **«تعداد تلاش‌های ناموفق زیاد است»**: رمز اشتباه پشت‌سرهم؛ کمی صبر کنید و دوباره امتحان کنید. جزئیات در **تنظیمات ← ادمین‌ها ← رویدادهای امنیتی**.
 - **اکانت اینستاگرام «نیاز به اتصال مجدد» دارد**: نشست اینستاگرام منقضی شده؛ صاحب پنل: تنظیمات ← اتصال‌ها ← اتصال مجدد.
 - **پیام‌های اینستاگرام نمی‌رسد**: وبهوک ثبت نشده یا HTTPS معتبر نیست؛ [zernio.md](zernio.md).
 - **واتس‌اپ روی `connecting` می‌ماند و در لاگ `428` هست**: واتس‌اپ آی‌پی دیتاسنتر را رد می‌کند (مشکل کد نیست). سرویس واتس‌اپ را از پروکسی خانگی یا Cloudflare WARP در `docker-compose.override.yml` عبور دهید (به‌روزرسان به آن دست نمی‌زند) یا سرور دیگری بگیرید.

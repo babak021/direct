@@ -16,8 +16,8 @@ direct-panel backup-key
 ```
 This creates a key pair. Only the **public** half is written to `.env` (`BACKUP_PUBKEY`). The **private key** (`DPK1-…`)
 is printed **once** on your terminal and is never stored on the server. Put it in a password manager or on paper.
-From now on every backup is AES-256-GCM encrypted (X25519 key agreement, authenticated 1 MiB chunks). A stolen server or
-backup file cannot be decrypted, and a changed, truncated or reordered file is rejected on restore.
+From now on every backup is encrypted and integrity-protected. A stolen server or
+backup file cannot be decrypted, and a tampered file is rejected on restore.
 **Lose the private key = lose every backup.** Running `backup-key` again creates a new pair; older backups still need the old key.
 
 ### 2. Make a backup
@@ -66,7 +66,7 @@ Contacts, campaigns and CRM notes are kept. Published post files are deleted 24 
 
 ### ۱. فعال کردن رمزنگاری (یک‌بار برای هر سرور)
 دستور `direct-panel backup-key` یک جفت کلید می‌سازد. فقط نیمهٔ **عمومی** در `.env` (`BACKUP_PUBKEY`) نوشته می‌شود. **کلید خصوصی** (`DPK1-…`) فقط **یک‌بار** روی ترمینال نمایش داده می‌شود و روی سرور ذخیره نمی‌شود؛ آن را در مدیر رمز یا روی کاغذ نگه دارید.
-از آن به بعد هر پشتیبان با AES-256-GCM رمز می‌شود. سرور یا فایل دزدیده‌شده قابل رمزگشایی نیست و فایلِ تغییرکرده، ناقص یا جابه‌جاشده هنگام بازیابی رد می‌شود.
+از آن به بعد هر پشتیبان رمزشده و در برابر دست‌کاری محافظت‌شده است. سرور یا فایل دزدیده‌شده قابل رمزگشایی نیست و فایلِ دست‌کاری‌شده هنگام بازیابی رد می‌شود.
 **کلید خصوصی گم شود = همهٔ پشتیبان‌ها از دست رفته‌اند.** اجرای دوبارهٔ `backup-key` جفت جدید می‌سازد و پشتیبان‌های قدیمی همچنان کلید قدیمی را لازم دارند.
 
 ### ۲. گرفتن پشتیبان
