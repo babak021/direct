@@ -2463,3 +2463,18 @@ a.pico{text-decoration:none}
 .autosub{border-radius:12px;background:var(--bg);padding:10px 12px;margin-bottom:10px;display:flex;flex-direction:column;gap:6px}
 .autosub textarea{min-height:64px;resize:vertical}
 .marks{margin:6px 0}.marks summary{cursor:pointer;font-size:13px;color:var(--t2)}.marks code{direction:ltr;unicode-bidi:isolate}
+
+/* small screens: 11 nav icons must fit, tabs scroll instead of colliding, header may wrap */
+@media (max-width:820px){
+  .side>.nav:not(.foot){gap:0;overflow-x:auto;scrollbar-width:none}
+  .nav a{flex:1 1 0;min-width:30px;width:auto}
+  .tabs{display:flex;max-width:100%;overflow-x:auto;scrollbar-width:none}
+  .tabs a{flex:0 0 auto;padding:8px 14px;white-space:nowrap}
+  .top{flex-wrap:wrap;row-gap:8px}
+}
+@media (max-width:820px){
+  .seg.tabs{display:flex;flex-wrap:nowrap;overflow-x:auto;max-width:100%;scrollbar-width:none}
+  .seg.tabs a{flex:0 0 auto;white-space:nowrap}
+  .tools{position:static;margin:0 0 8px;justify-content:flex-end}
+}
+@media (max-width:640px){nav.seg.tabs.camp-sec a,nav.seg.tabs a{flex:0 0 auto}}

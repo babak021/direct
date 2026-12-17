@@ -3,6 +3,12 @@
 All notable changes to Direct Panel. Versions follow [Semantic Versioning](https://semver.org): `MAJOR.MINOR.PATCH`.
 Only signed tags `vX.Y.Z` are releases; installs and the in-panel updater never install anything else.
 
+## [5.10.1] - 2026-12-17
+### Fixed
+- Phones: the bottom navigation no longer clips its first icon, campaign/section tabs scroll instead of overflowing their pills, and the header icons no longer sit on top of the page title.
+### Changed
+- Documentation no longer spells out security internals (limits, hardening details, endpoint paths, audit findings).
+
 ## [5.10.0] - 2026-12-15
 Kinetic, speech-synced subtitles in the video editor (modelled on two real reels).
 ### Added
