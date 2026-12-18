@@ -31,7 +31,7 @@ WORK, BACK, CFG, LOCK = (os.path.join(PRIV, x) for x in ("work", "backups", "cfg
 SRC = os.path.join(WORK, "src")
 NO_DOCKER = os.environ.get("DIRECT_UPDATE_NO_DOCKER") == "1"          # tests only
 LOCAL = os.environ.get("DIRECT_UPDATE_ALLOW_LOCAL") == "1"               # tests only: a file:// upstream and another panel uid
-OFFICIAL = "https://github.com/babak021/testagram"
+OFFICIAL = "https://github.com/babak021/direct"
 REPO = (os.environ.get("DIRECT_UPDATE_REPO", "") if LOCAL else "") or OFFICIAL
 PANEL_UID = int(os.environ.get("DIRECT_PANEL_UID", "10001")) if LOCAL else 10001   # the web container user; owns inbox/, nobody else may
 SIGNERS = os.path.join(ROOT, "deploy", "allowed_signers")

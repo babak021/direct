@@ -6,7 +6,7 @@ import re
 import secrets
 
 IPC = os.environ.get("UPDATE_DIR", "/srv/update")
-OFFICIAL = "https://github.com/babak021/testagram"     # the only source; deploy/update.py enforces it again and checks signatures
+OFFICIAL = "https://github.com/babak021/direct"     # the only source; deploy/update.py enforces it again and checks signatures
 TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{10,255}")
 
 

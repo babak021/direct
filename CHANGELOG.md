@@ -141,10 +141,10 @@ Full code audit plus load and chaos testing on a throwaway install.
 ## [5.0.0.2] and earlier
 WhatsApp/Telegram template builder with phone preview, server AI for replies/analytics/studio, Instagram-only inbox, one-click versioned updates, Studio video editor, analytics, CRM, campaign builder, WhatsApp mirror. (Pre-signed-release history; four-part numbers were used then.)
 
-[5.6.0]: https://github.com/babak021/testagram/releases/tag/v5.6.0
-[5.5.1]: https://github.com/babak021/testagram/releases/tag/v5.5.1
-[5.5.0]: https://github.com/babak021/testagram/releases/tag/v5.5.0
-[5.4.0]: https://github.com/babak021/testagram/releases/tag/v5.4.0
-[5.3.0]: https://github.com/babak021/testagram/releases/tag/v5.3.0
-[5.2.0]: https://github.com/babak021/testagram/releases/tag/v5.2.0
-[5.1.0]: https://github.com/babak021/testagram/releases/tag/v5.1.0
+[5.6.0]: https://github.com/babak021/direct/releases/tag/v5.6.0
+[5.5.1]: https://github.com/babak021/direct/releases/tag/v5.5.1
+[5.5.0]: https://github.com/babak021/direct/releases/tag/v5.5.0
+[5.4.0]: https://github.com/babak021/direct/releases/tag/v5.4.0
+[5.3.0]: https://github.com/babak021/direct/releases/tag/v5.3.0
+[5.2.0]: https://github.com/babak021/direct/releases/tag/v5.2.0
+[5.1.0]: https://github.com/babak021/direct/releases/tag/v5.1.0

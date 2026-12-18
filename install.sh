@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # One-line installer / نصب با یک خط  (as root / با root):
-#   bash <(curl -fsSL https://raw.githubusercontent.com/babak021/testagram/main/install.sh)
-#   bash <(curl -fsSL https://raw.githubusercontent.com/babak021/testagram/main/install.sh) --lang fa --domain panel.example.com
+#   bash <(curl -fsSL https://raw.githubusercontent.com/babak021/direct/main/install.sh)
+#   bash <(curl -fsSL https://raw.githubusercontent.com/babak021/direct/main/install.sh) --lang fa --domain panel.example.com
 # Downloads the newest SIGNED release (tag vX.Y.Z) of the official repository into /opt/direct-panel (override: --dir),
 # verifies its SSH signature and SHA-256 tree checksum, then starts the real installer (deploy/install.sh).
 set -Eeuo pipefail
-REPO=https://github.com/babak021/testagram
+REPO=https://github.com/babak021/direct
 SIGNER='release@direct-panel namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGj+/3JFd//MddBqziqB16OoO1eEEP78ngFrfYqcuDN1'
 if [ "$(id -u)" != 0 ]; then
   # re-run as root with the ORIGINAL arguments. `bash <(curl …)` gives $0=/dev/fd/N, which sudo cannot reopen: fetch a copy first.
   command -v sudo >/dev/null || { echo "Run as root / با root اجرا کنید:  su -  then run the same command again" >&2; exit 1; }
   self=$0
   if [ ! -f "$self" ] || [[ $self == /dev/fd/* || $self == /proc/* ]]; then
-    self=$(mktemp); curl -fsSL "https://raw.githubusercontent.com/babak021/testagram/main/install.sh" -o "$self" || { echo "download failed; run as root" >&2; exit 1; }
+    self=$(mktemp); curl -fsSL "https://raw.githubusercontent.com/babak021/direct/main/install.sh" -o "$self" || { echo "download failed; run as root" >&2; exit 1; }
   fi
   exec sudo -E bash "$self" "$@"
 fi

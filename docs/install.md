@@ -22,7 +22,7 @@ Without a domain (bare IP) the panel works with a self-signed certificate, but I
 ### 3. Install
 As **root**, or as a user with `sudo` (the script re-runs itself with sudo and keeps your options):
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/babak021/testagram/main/install.sh) --lang en
+bash <(curl -fsSL https://raw.githubusercontent.com/babak021/direct/main/install.sh) --lang en
 ```
 Ubuntu and Debian minimal images may lack `curl`: `apt-get update && apt-get install -y curl` first.
 
@@ -73,7 +73,7 @@ Running the installer again on the same folder never overwrites `.env` or data: 
 <div dir="ltr">
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/babak021/testagram/main/install.sh) --lang fa
+bash <(curl -fsSL https://raw.githubusercontent.com/babak021/direct/main/install.sh) --lang fa
 ```
 
 </div>

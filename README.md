@@ -5,13 +5,14 @@
 **Self-hosted auto-reply, inbox, scheduling, CRM and analytics for Instagram, WhatsApp and Telegram.**
 **پنل خودمیزبان پاسخ خودکار، صندوق پیام، زمان‌بندی، مشتریان و آنالیز برای اینستاگرام، واتس‌اپ و تلگرام.**
 
-[![tests](https://github.com/babak021/testagram/actions/workflows/tests.yml/badge.svg)](https://github.com/babak021/testagram/actions/workflows/tests.yml) [![release](https://img.shields.io/github/v/tag/babak021/testagram?label=release&sort=semver)](CHANGELOG.md) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![tests](https://github.com/babak021/direct/actions/workflows/tests.yml/badge.svg)](https://github.com/babak021/direct/actions/workflows/tests.yml) [![release](https://img.shields.io/github/v/tag/babak021/direct?label=release&sort=semver)](CHANGELOG.md) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![CodeQL](https://github.com/babak021/direct/actions/workflows/codeql.yml/badge.svg)](https://github.com/babak021/direct/security/code-scanning) [![Security policy](https://img.shields.io/badge/security-policy-2EA44F?style=flat-square)](SECURITY.md)
 
 [English](#english) &nbsp;|&nbsp; [فارسی](#فارسی) &nbsp;|&nbsp; Docs: [Install](docs/install.md) · [Zernio](docs/zernio.md) · [Backup](docs/backup.md) · [Troubleshooting](docs/troubleshooting.md) · [Changelog](CHANGELOG.md)
 
-<a href="https://babak021.github.io/testagram/"><img src="docs/screenshots/dashboard-light.webp" width="49%" alt="Dashboard light"></a> <a href="https://babak021.github.io/testagram/"><img src="docs/screenshots/dashboard-dark.webp" width="49%" alt="Dashboard dark"></a>
+<a href="https://babak021.github.io/direct/"><img src="docs/screenshots/dashboard-light.webp" width="49%" alt="Dashboard light"></a> <a href="https://babak021.github.io/direct/"><img src="docs/screenshots/dashboard-dark.webp" width="49%" alt="Dashboard dark"></a>
 
-### [▶ Live demo · نسخهٔ نمایشی آنلاین](https://babak021.github.io/testagram/)
+### [▶ Live demo · نسخهٔ نمایشی آنلاین](https://babak021.github.io/direct/)
 <sub>The real panel, rendered with fictional data (a made-up coffee shop): click through every page, switch light/dark, try the video editor and image maker in your browser. Nothing is sent anywhere. · همان پنل واقعی با داده‌های ساختگی؛ همهٔ صفحه‌ها، حالت تیره/روشن و ادیتور ویدیو و عکس‌ساز را امتحان کنید.</sub>
 
 </div>
@@ -60,7 +61,7 @@ Instagram goes through Zernio, so **no Meta/Facebook developer app or key is nee
 ## Install
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/babak021/testagram/main/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/babak021/direct/main/install.sh)
 ```
 
 The script downloads the newest **signed release** (`vX.Y.Z`), verifies its signature and SHA-256 checksum, and only then installs. It asks, in English or Persian: domain, time zone, then the optional keys (press Enter to skip). It does **not** ask for an admin: when it finishes it prints a one-time link — open it and create your **super admin** (username and password) on the first screen. The page name and logo follow the connected Instagram account automatically. Step-by-step for Ubuntu and Debian: [docs/install.md](docs/install.md).
@@ -69,7 +70,7 @@ Non-interactive (automation):
 
 ```bash
 export DIRECT_ADMIN_PASSWORD='<a-strong-password>'  DIRECT_ZERNIO_KEY='…'  DIRECT_TG_TOKEN='…'
-bash <(curl -fsSL https://raw.githubusercontent.com/babak021/testagram/main/install.sh) \
+bash <(curl -fsSL https://raw.githubusercontent.com/babak021/direct/main/install.sh) \
   --lang en --domain panel.example.com --tz Europe/Berlin --admin-user admin --yes
 ```
 
@@ -77,7 +78,7 @@ Private repository: the one-liner cannot download a private script anonymously, 
 
 ```bash
 export GITHUB_TOKEN=github_pat_…
-bash <(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" https://raw.githubusercontent.com/babak021/testagram/main/install.sh)
+bash <(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" https://raw.githubusercontent.com/babak021/direct/main/install.sh)
 ```
 
 The token is used for the download and for later updates; it is never written into `.git/config`.
@@ -265,7 +266,7 @@ MIT, see [LICENSE](LICENSE). Third-party components and their licences: [THIRD_P
 ## نصب
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/babak021/testagram/main/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/babak021/direct/main/install.sh)
 ```
 
 اسکریپت آخرین **نسخهٔ امضاشده** (`vX.Y.Z`) را دریافت می‌کند، امضا و چک‌سام SHA-256 آن را بررسی می‌کند و فقط بعد از آن نصب می‌کند. به فارسی یا انگلیسی می‌پرسد: دامنه و منطقهٔ زمانی، و بعد کلیدهای اختیاری (برای رد کردن Enter بزنید). مدیر را **نمی‌پرسد**: در پایان یک لینک یک‌بارمصرف چاپ می‌کند؛ آن را باز کنید و «سوپرادمین» (نام کاربری و رمز) را همان‌جا بسازید. نام و لوگوی صفحه خودکار از اکانت اینستاگرامِ وصل‌شده گرفته می‌شود. راهنمای قدم‌به‌قدم اوبونتو و دبیان: [docs/install.md](docs/install.md).
@@ -274,7 +275,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/babak021/testagram/main/inst
 
 ```bash
 export DIRECT_ADMIN_PASSWORD='<a-strong-password>'  DIRECT_ZERNIO_KEY='…'  DIRECT_TG_TOKEN='…'
-bash <(curl -fsSL https://raw.githubusercontent.com/babak021/testagram/main/install.sh) \
+bash <(curl -fsSL https://raw.githubusercontent.com/babak021/direct/main/install.sh) \
   --lang fa --domain panel.example.com --tz Asia/Tehran --admin-user admin --yes
 ```
 
@@ -282,7 +283,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/babak021/testagram/main/inst
 
 ```bash
 export GITHUB_TOKEN=github_pat_…
-bash <(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" https://raw.githubusercontent.com/babak021/testagram/main/install.sh)
+bash <(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" https://raw.githubusercontent.com/babak021/direct/main/install.sh)
 ```
 
 توکن برای دانلود و به‌روزرسانی‌های بعدی استفاده می‌شود و در `.git/config` نوشته نمی‌شود.
