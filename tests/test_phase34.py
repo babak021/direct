@@ -301,3 +301,48 @@ class Bell(TestCase):
             self.assertEqual(self.client.get(n.url).status_code, 200)
         n.refresh_from_db()
         self.assertTrue(n.read)
+
+
+class ChatSpeed(TestCase):
+    def test_whatsapp_is_fast_and_ignores_instagram_settings(self):
+        import datetime as dt
+        from datetime import timedelta
+        from django.utils import timezone
+        from automation.handlers import on_event, pace, think
+        from automation.models import Outbound
+        from core.models import Behavior
+        from jobs.models import Job
+        cache.clear()
+        Behavior.load()
+        t = timezone.localtime()
+        closed = (t + timedelta(hours=2)).time().replace(microsecond=0)
+        Behavior.objects.update(debounce_s=300, delay_min_s=600, delay_max_s=900, gap_min_s=600, gap_max_s=900, burst_size=1, rest_min_m=60, rest_max_m=60,
+                                work_start=closed, work_end=(dt.datetime.combine(t.date(), closed) + timedelta(minutes=1)).time())
+        acc = Account.objects.create(kind="wa", external_id="w", username="98912", active=True, rest_until=timezone.now() + timedelta(hours=1))
+        Setting.put("mode_wa", "ai")
+        sent = []
+        with mock.patch("channels_.whatsapp._req", side_effect=lambda m, p, **k: sent.append(p) or {}), \
+                mock.patch("core.llm.chat", return_value="پاسخ " * 300) as chat:
+            for n in range(3):
+                on_event({"src": "wa", "ev": {"id": f"m{n}", "jid": f"9893{n}@s.whatsapp.net", "text": "سلام"}})
+                job = Job.objects.get(kind="think", status="queued")
+                self.assertLess((job.run_at - timezone.now()).total_seconds(), 4)
+                think(job.payload)
+                job.delete()
+                self.assertTrue(Job.objects.filter(kind="pace", run_at__lte=timezone.now()).exists())
+                Account.objects.update(last_send_at=timezone.now() - timedelta(seconds=2))
+                pace({})
+        self.assertEqual(sent.count("/send"), 3)
+        self.assertEqual(sent[:2].count("/typing"), 1)
+        self.assertFalse(Outbound.objects.exclude(status="sent").exists())
+        self.assertGreater(len(Outbound.objects.first().text), 1000)
+        self.assertRegex(chat.call_args.args[0], r"ساعت \d\d:\d\d است")
+        self.assertEqual(Behavior.load().debounce_s, 300)            # the chat copy never leaks into Instagram's settings
+        self.assertEqual(Behavior.of("ig").delay_min_s, 600)
+
+    def test_speed_fields_are_per_channel(self):
+        from core.models import Behavior
+        User.objects.create_superuser("a", "", "p")
+        self.client.login(username="a", password="p")
+        self.client.post("/whatsapp/", {"save": "mode", "mode": "template", "prompt": "x", "wait": "7", "delay": "9999"})
+        self.assertEqual((Behavior.chat_speed("wa"), Behavior.chat_speed("tg")), ((7, 600), (3, 0)))

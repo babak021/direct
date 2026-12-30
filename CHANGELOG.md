@@ -5,6 +5,8 @@ Only signed tags `vX.Y.Z` are releases; installs and the in-panel updater never 
 
 ## [Unreleased]
 ### Added
+- WhatsApp and Telegram no longer follow Instagram's human-like settings: they answer at once, round the clock and without rests. Each has its own two speed fields.
+- AI answers follow the owner's instruction for length, see the last 20 messages and the current day and time, and know they have no search tool.
 - Text, buttons and voice of a campaign are sent together, one right after the other. Comment campaigns now send the voice too: at once when the chat is open, otherwise as soon as the person writes back (Instagram allows one text message per comment).
 - Bell: notices name the person, the channel and the time, link to the chat, and leave the list once seen.
 - One campaign can answer post comments, story replies and direct messages together, with one text and once per person.

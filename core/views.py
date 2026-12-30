@@ -454,7 +454,7 @@ def rule_test(request, pk):
         return redirect("rule_edit", pk=pk)
     from automation.handlers import _queue
     items = [{"action": "dm", "text": "[تست] " + engine.render(engine.variant(r.messages), c), "extra": {"buttons": r.buttons} if r.buttons else {}}]
-    _queue(c, items, Behavior.load(), "dm", True)
+    _queue(c, items, Behavior.of(r.account.kind), "dm", True)
     messages.success(request, f"پیام تست برای {c.label()} در صف ارسال قرار گرفت")
     return redirect("rule_edit", pk=pk)
 
@@ -1266,7 +1266,8 @@ from automation import ai
 
 def _mode_ctx(kind):
     from core import llm
-    return {"mode": Setting.get(f"mode_{kind}", "template"), "ai_prompt": Setting.get(f"ai_{kind}_prompt", ai.DEFAULT_PROMPT), "ai_ready": llm.ready()}
+    return {"mode": Setting.get(f"mode_{kind}", "template"), "ai_prompt": Setting.get(f"ai_{kind}_prompt", ai.DEFAULT_PROMPT), "ai_ready": llm.ready(),
+            "speed": Behavior.chat_speed(kind)}
 
 
 def _channel(request, kind, tpl):
@@ -1278,6 +1279,10 @@ def _channel(request, kind, tpl):
             messages.error(request, "برای پاسخ هوش مصنوعی دستورالعمل را بنویسید")
             return redirect(f"{request.path}?tab=reply")
         Setting.put(f"mode_{kind}", mode)
+        for k in ("wait", "delay"):
+            n = to_int(request.POST.get(k))
+            if n is not None:
+                Setting.put(f"{k}_{kind}", str(max(0, min(n, 600))))
         if prompt:
             Setting.put(f"ai_{kind}_prompt", prompt)
         messages.success(request, "نحوهٔ پاسخ‌گویی ذخیره شد")

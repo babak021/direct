@@ -142,16 +142,17 @@ class Flow(TestCase):
         b = Behavior.load()
         b.burst_size = 1
         b.save()
-        c = Contact.objects.create(account=self.acc, external_id="x@s.whatsapp.net")
+        ig = Account.objects.create(kind="ig", external_id="I", active=True)   # rests belong to Instagram only
+        c = Contact.objects.create(account=ig, external_id="x", conversation_id="v")
         now = timezone.now() - timedelta(seconds=1)
         Outbound.objects.create(contact=c, text="a", due_at=now)
         Outbound.objects.create(contact=c, text="b", due_at=now, seq=0)
-        with mock.patch("channels_.whatsapp.send") as send, mock.patch("channels_.whatsapp.typing"), mock.patch("channels_.whatsapp.read"):
+        with mock.patch("channels_.zernio.call") as send:
             pace({})
             Account.objects.update(last_send_at=None)
             pace({})
         self.assertEqual(send.call_count, 1)
-        self.assertIsNotNone(Account.objects.get().rest_until)
+        self.assertIsNotNone(Account.objects.get(kind="ig").rest_until)
         b.paused = True
         b.save()
         pace({})

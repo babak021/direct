@@ -14,6 +14,12 @@
     {% if not ai_ready %}<p class="ix-note warn">مدل هوش مصنوعی سرور هنوز تنظیم نشده است؛ تا آن زمان فقط قالب‌ها پاسخ می‌دهند.</p>{% endif %}
     <div class="field"><label for="prompt">دستورالعمل پاسخ‌گویی</label><textarea id="prompt" name="prompt" rows="16" placeholder="مثلاً: معرفی کسب‌وکار، محصولات و قیمت‌ها، ساعت کاری، لحن پاسخ و کارهایی که نباید بکند">{{ ai_prompt }}</textarea><span class="help">هوش مصنوعی سرور فقط با همین دستورالعمل جواب می‌دهد. قالب‌هایی که به پیام بخورند همیشه اول اجرا می‌شوند.</span></div>
   </div>
+  <h2 style="margin-top:20px">سرعت پاسخ</h2>
+  <div class="cols2">
+    <div class="field"><label for="wait">صبر برای پایان تایپ مخاطب (ثانیه)</label><input type="number" id="wait" name="wait" min="0" max="600" value="{{ speed.0 }}"></div>
+    <div class="field"><label for="delay">تأخیر قبل از ارسال (ثانیه)</label><input type="number" id="delay" name="delay" min="0" max="600" value="{{ speed.1 }}"></div>
+  </div>
+  <p class="help">فقط برای همین بخش و جدا از «رفتار انسانی» اینستاگرام؛ شبانه‌روزی و بدون استراحت پاسخ می‌دهد.</p>
   <div class="actions"><button class="btn pr">ذخیره</button></div>
 </form>
 <div class="g pad" style="margin-top:32px">

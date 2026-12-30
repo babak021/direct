@@ -127,8 +127,7 @@ def on_event(p):
                                        media_id=it["media_id"], external_id=it["ext"][:160], wa_msg_id=it.get("wa_msg_id") or "")
         except IntegrityError:
             continue
-        b = Behavior.load()
-        due = now + timedelta(seconds=b.debounce_s)
+        due = now + timedelta(seconds=Behavior.of(it["account"].kind).debounce_s)
         # skip a think job another worker is running right now: it cannot see this message, so a new one must be queued
         pend = Job.objects.select_for_update(skip_locked=True).filter(kind="think", status="queued", payload__contact=c.id).first()
         if pend:  # user still typing: push the decision back
@@ -187,6 +186,8 @@ def _queue(c, items, b, kind, instant, run=None, deadline=None):
         # one campaign can serve several inbox tabs: remember which one this answer belongs to
         r.extra = {**(r.extra or {}), "tab": "story" if kind.startswith("story") else "comment" if kind in ("comment", "live") else "dm"}
     Outbound.objects.bulk_create(rows)
+    if rows and c.account.kind in ("wa", "tg"):   # do not wait for the next pacer tick
+        enqueue("pace", {}, run_at=rows[0].due_at)
 
 
 def _handoff(c, text):
@@ -210,7 +211,7 @@ def think(p):
         Inbound.objects.filter(pk__in=[i.pk for i in new]).update(processed=True)
     if not new:
         return
-    b = Behavior.load()
+    b = Behavior.of(c.account.kind)
     last = engine.norm(new[-1].text)
     if last in STOP_WORDS and not c.human:   # with a human operator «لغو» is just a word in the chat
         if not c.opted_out:
@@ -276,6 +277,7 @@ def think(p):
             if not _ai_budget(c):   # model calls cost money: bounded per person per day, then a human takes over
                 _handoff(c, text)
                 continue
+            _typing_now(c)
             try:
                 ans = ai.reply(c.account.kind, text, c)
             except Exception as e:  # provider down or key wrong: stay silent, never loop
@@ -467,6 +469,19 @@ def _send(o):
         telegram.send(acc, c.external_id, o.text, x.get("buttons"))
 
 
+def _typing_now(c):
+    """Blue ticks + «typing…» while the model is writing."""
+    try:
+        if c.account.kind == "wa":
+            if c.state.get("last_wa_msg"):
+                whatsapp.read(c.external_id, c.state["last_wa_msg"])
+            whatsapp.typing(c.external_id, 15000)
+        elif c.account.kind == "tg":
+            telegram.typing(c.account, c.external_id)
+    except Exception:
+        pass  # typing is cosmetic
+
+
 def _typing(o):
     c, acc = o.contact, o.contact.account
     try:
@@ -492,11 +507,13 @@ def pace(_p):
         b.save(update_fields=["paused", "pause_until"])
     if b.paused:   # bot replies wait; the operator's own manual replies still go out
         Outbound.objects.filter(status="pending", manual=False).update(status="held")
-    held = [] if b.paused else list(Outbound.objects.filter(status="held").order_by("due_at", "seq"))
+    held = [] if b.paused else list(Outbound.objects.filter(status="held").select_related("contact__account").order_by("due_at", "seq"))
     if held:
-        t = humanize.next_open(now, b)
+        pace_of = {k: Behavior.of(k) for k in {o.contact.account.kind for o in held}}
+        start = {k: humanize.next_open(now, x) for k, x in pace_of.items()}
         for i, o in enumerate(held):
-            o.due_at = t + timedelta(seconds=i * random.uniform(b.gap_min_s, b.gap_max_s) + 5)
+            x = pace_of[o.contact.account.kind]
+            o.due_at = start[o.contact.account.kind] + timedelta(seconds=i * random.uniform(x.gap_min_s, x.gap_max_s) + 5)
             o.typing_at, o.typed, o.status = o.due_at - timedelta(seconds=8), False, "pending"
         Outbound.objects.bulk_update(held, ["due_at", "typing_at", "typed", "status"])
     # expire
@@ -516,6 +533,9 @@ def pace(_p):
             acc = Account.objects.select_for_update(skip_locked=True).filter(pk=acc.pk).first()
             if not acc:
                 continue
+            b = Behavior.of(acc.kind)
+            if acc.kind != "ig":
+                acc.rest_until = None
             resting = acc.rest_until and acc.rest_until > now
             if acc.rest_until and not resting:
                 acc.rest_until, acc.sent_since_rest = None, 0

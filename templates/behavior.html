@@ -4,7 +4,7 @@
 <div class="top"><div><h1>کمپین</h1></div></div>
 {% include "_camp_nav.html" with section="settings" %}
 <form method="post" id="bf" class="bset">{% csrf_token %}
-  <div class="bset-head"><div><h2>رفتار انسانی</h2><p class="help">پیام‌ها با این زمان‌ها و مثل یک آدم واقعی ارسال می‌شوند</p></div>
+  <div class="bset-head"><div><h2>رفتار انسانی</h2><p class="help">پیام‌های اینستاگرام با این زمان‌ها و مثل یک آدم واقعی ارسال می‌شوند. سرعت واتس‌اپ و تلگرام در صفحهٔ خودشان است</p></div>
     <button class="btn pr">ذخیرهٔ تنظیمات</button></div>
   {% if f.non_field_errors %}<div class="flash error">{{ f.non_field_errors|join:" " }}</div>{% endif %}
   <div class="bset-grid">
