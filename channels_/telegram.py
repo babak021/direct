@@ -2,7 +2,7 @@ import secrets
 import requests
 from django.conf import settings
 from django.db import transaction
-from jobs.worker import Retry
+from jobs.worker import Retry, maybe_sent
 
 API = "https://api.telegram.org/bot{}/{}"
 
@@ -10,12 +10,10 @@ API = "https://api.telegram.org/bot{}/{}"
 def api(token, method, **data):
     try:
         r = requests.post(API.format(token, method), json=data, timeout=20).json()
-    except requests.ReadTimeout:
-        if method.startswith("send"):   # may have been delivered: never resend (duplicate)
-            raise RuntimeError("تلگرام پاسخ نداد؛ شاید رسیده باشد، دوباره فرستاده نشد")
-        raise Retry(30)
-    except (requests.RequestException, ValueError):
-        raise Retry(30)
+    except (requests.RequestException, ValueError) as e:
+        if method.startswith("send") and maybe_sent(e):   # may have been delivered: never resend (duplicate)
+            raise RuntimeError("تلگرام پاسخ نداد؛ شاید رسیده باشد، دوباره فرستاده نشد") from None
+        raise Retry(30) from None
     if not r.get("ok"):
         if r.get("error_code") == 429:
             raise Retry(int(r.get("parameters", {}).get("retry_after", 10)))
@@ -56,10 +54,12 @@ def send_voice(account, chat_id, path):
     try:
         with open(path, "rb") as f:
             r = requests.post(API.format(account.token(), "sendVoice"), data={"chat_id": chat_id}, files={"voice": f}, timeout=60).json()
-    except requests.ReadTimeout:
-        raise RuntimeError("تلگرام پاسخ نداد؛ شاید رسیده باشد، دوباره فرستاده نشد")
-    except (requests.RequestException, ValueError):
-        raise Retry(30)
+    except (requests.RequestException, ValueError) as e:
+        if maybe_sent(e):
+            raise RuntimeError("تلگرام پاسخ نداد؛ شاید رسیده باشد، دوباره فرستاده نشد") from None
+        raise Retry(30) from None
     if not r.get("ok"):
+        if r.get("error_code") == 429:
+            raise Retry(int(r.get("parameters", {}).get("retry_after", 10)))
         raise ValueError(r.get("description", "خطای تلگرام"))
     return r["result"]

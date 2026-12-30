@@ -291,6 +291,8 @@ class TemplateOnceThenHuman(TestCase):
         Inbound.objects.create(contact=c, text="سؤال", external_id="b2")
         with mock.patch("automation.ai.reply", return_value="جواب"):
             think({"contact": c.id})
+            from jobs.worker import run_once
+            run_once(["ai"])
         c.refresh_from_db(); self.assertFalse(c.human); self.assertEqual(Outbound.objects.get(contact=c).text, "جواب")
 
     def test_builder_explains_rules(self):

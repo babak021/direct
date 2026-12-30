@@ -4,7 +4,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from channels_ import zernio
 from channels_.models import Account
-from jobs.worker import handler
+from jobs.worker import Retry, handler
 from .models import PostStat, DaySnap
 
 
@@ -74,12 +74,12 @@ def sync_account(acc):
     for name, fn in (("posts", sync_posts), ("days", sync_days)):
         try:
             out[name] = fn(acc)
-        except zernio.ZernioError as e:
+        except (zernio.ZernioError, Retry) as e:
             out[name] = f"error: {e}"
     return out
 
 
-@handler("insights")
+@handler("insights", loose=True)
 def run(_p):
     for acc in Account.objects.filter(kind="ig", active=True):
         sync_account(acc)

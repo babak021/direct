@@ -42,7 +42,7 @@
   function load(sync,first){
     if(busy)return;busy=true;btn.disabled=true;if(sync)btn.textContent='در حال به‌روزرسانی…';
     fetch(URL_+(sync?'?sync=1':'')).then(function(r){return r.json()}).then(function(j){
-      if(j.error){if(first){grid.textContent='';grid.appendChild(h('div',{class:'empty',style:'grid-column:1/-1',text:'خطا در خواندن پست‌ها: '+j.error}))}else upd.textContent='به‌روزرسانی ناموفق بود؛ دوباره تلاش می‌شود';return}
+      if(j.error){if(j.retry)setTimeout(function(){load(false,first&&!ROWS.length)},(j.retry+1)*1000);if(first){grid.textContent='';grid.appendChild(h('div',{class:'empty',style:'grid-column:1/-1',text:j.error+(j.retry?' (خودکار تکرار می‌شود)':'')}))}else upd.textContent='به‌روزرسانی ناموفق بود؛ دوباره تلاش می‌شود';return}
       var y=scrollY;ROWS=j.rows;draw();scrollTo(0,y);last=Date.now();stamp(j.at||new Date().toISOString());
     }).catch(function(){if(first){grid.textContent='';grid.appendChild(h('div',{class:'empty',style:'grid-column:1/-1',text:'خطا در ارتباط'}))}else upd.textContent='به‌روزرسانی ناموفق بود؛ دوباره تلاش می‌شود'})
     .finally(function(){busy=false;btn.disabled=false;btn.textContent='به‌روزرسانی از اینستاگرام'});

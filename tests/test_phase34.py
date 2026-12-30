@@ -4,6 +4,7 @@ import requests
 from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.test import TestCase
+from django.urls import reverse
 from channels_.models import Account
 from core.models import Setting
 
@@ -316,7 +317,7 @@ class Bell(TestCase):
         self.assertEqual((n.title, n.url), ("پیام بی‌پاسخ واتس‌اپ از +98935", f"/whatsapp/chat/{c.pk}/"))
         self.assertIn(f'data-id="{n.pk}"', self.client.get("/behavior/").content.decode())
         later = Notice.objects.create(title="تازه")
-        self.assertEqual(self.client.post("/notices/read/", {"upto": n.pk}).status_code, 204)
+        self.assertEqual(self.client.post("/notices/read/", {"ids": str(n.pk)}).status_code, 204)
         html = self.client.get("/behavior/").content.decode()
         self.assertNotIn(n.title, html)
         self.assertIn(f'data-id="{later.pk}"', html)
@@ -353,6 +354,8 @@ class ChatSpeed(TestCase):
                 self.assertLess((job.run_at - timezone.now()).total_seconds(), 4)
                 think(job.payload)
                 job.delete()
+                from jobs.worker import run_once
+                run_once(["ai"])
                 self.assertTrue(Job.objects.filter(kind="pace", run_at__lte=timezone.now()).exists())
                 Account.objects.update(last_send_at=timezone.now() - timedelta(seconds=2))
                 pace({})
@@ -470,3 +473,194 @@ class Reminder(TestCase):
         self.assertEqual(say(8, "من آرایشگر هستم", "comment"), ["متن"])
         self.assertEqual(say(9, " آرایشگر!! 🌹"), ["متن", "یادآوری"])
         self.assertEqual(say(10, "آرایشگر"), ["متن", "یادآوری"])      # once
+
+
+class Audit(TestCase):
+    """Findings of the full review: each of these failed before its fix."""
+    def setUp(self):
+        cache.clear()
+        self.root = User.objects.create_superuser("a", "", "p")
+        self.client.login(username="a", password="p")
+        self.wa = Account.objects.create(kind="wa", external_id="w", username="98912", active=True)
+        self.ig = Account.objects.create(kind="ig", external_id="acc1", username="shop", active=True)
+
+    def contact(self, acc, ext="u1", **kw):
+        from django.utils import timezone
+        from automation.models import Contact
+        return Contact.objects.create(account=acc, external_id=ext, conversation_id="v", last_inbound=timezone.now(), **kw)
+
+    def out(self, c, **kw):
+        from django.utils import timezone
+        from automation.models import Outbound
+        return Outbound.objects.create(contact=c, due_at=timezone.now(), typed=True, **{"text": "x", **kw})
+
+    def test_nul_in_a_whatsapp_message_does_not_block_the_line(self):
+        from jobs.models import Job
+        with mock.patch.dict("os.environ", {"WA_SECRET": "s"}):
+            r = self.client.post("/hooks/wa/", data='{"t":"batch","items":[{"t":"msg","id":"1","text":"a\\u0000b\\ud800"}]}', content_type="application/json", headers={"X-WA-Secret": "s"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(Job.objects.get(kind="wamirror").payload["items"][0]["text"], "ab")
+
+    def test_event_is_not_lost_when_the_queue_write_fails(self):
+        from jobs.models import Job
+        body = dict(data='{"id":"e1"}', content_type="application/json", headers={"X-WA-Secret": "s"})
+        self.client.raise_request_exception = False
+        with mock.patch.dict("os.environ", {"WA_SECRET": "s"}):
+            with mock.patch("channels_.views.enqueue", side_effect=RuntimeError):
+                self.assertEqual(self.client.post("/hooks/wa/", **body).status_code, 500)
+            self.assertEqual(self.client.post("/hooks/wa/", **body).content, b"ok")
+            self.assertEqual(self.client.post("/hooks/wa/", **body).content, b"dup")
+        self.assertEqual(Job.objects.filter(kind="event").count(), 1)
+
+    def test_crash_during_a_send_never_duplicates_a_chat_message(self):
+        from automation.handlers import pace, recover_sending
+        w, i = self.out(self.contact(self.wa)), self.out(self.contact(self.ig))
+        type(w).objects.update(status="sending")
+        recover_sending()
+        w.refresh_from_db(); i.refresh_from_db()
+        self.assertEqual((w.status, i.status), ("failed", "pending"))      # Instagram has an idempotency key
+        with mock.patch("channels_.whatsapp.send") as send, mock.patch("channels_.zernio.call", return_value={}):
+            pace({})
+        send.assert_not_called()
+
+    def test_message_is_claimed_before_it_is_sent(self):
+        from automation.handlers import pace
+        o = self.out(self.contact(self.wa))
+        seen = []
+        with mock.patch("channels_.whatsapp.send", side_effect=lambda *a: seen.append(type(o).objects.get().status) or {}):
+            pace({}); pace({})
+        self.assertEqual(seen, ["sending"])
+
+    def test_broken_connection_after_send_is_not_retried(self):
+        from urllib3.exceptions import ProtocolError
+        from channels_ import telegram, whatsapp
+        from jobs.worker import Retry
+        for exc, want in ((requests.ConnectionError(ProtocolError("reset")), RuntimeError), (requests.ConnectionError("refused"), Retry)):
+            with mock.patch("requests.request", side_effect=exc), self.assertRaises(want):
+                whatsapp.send("1", "x")
+            with mock.patch("requests.post", side_effect=exc), self.assertRaises(want):
+                telegram.api("t", "sendMessage")
+
+    def test_expired_campaign_can_be_asked_for_again(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from automation.handlers import pace
+        from automation.models import Rule, Run
+        c = self.contact(self.ig)
+        run = Run.objects.create(rule=Rule.objects.create(name="r", account=self.ig, keywords=["k"], messages=["m"]), contact=c, event_id="1")
+        self.out(c, run=run, deadline=timezone.now() - timedelta(minutes=1))
+        pace({})
+        run.refresh_from_db()
+        self.assertEqual(run.status, "failed")
+
+    def test_operator_answer_wins_over_a_slow_model(self):
+        from automation.handlers import ai_answer
+        from automation.models import Outbound
+        from core.models import Notice
+        c = self.contact(self.wa)
+        with mock.patch("automation.ai.reply", side_effect=lambda *a: self.out(c, manual=True, text="همکار") and "ربات"), mock.patch("automation.handlers._typing_now"):
+            ai_answer({"contact": c.pk, "text": "؟"})
+        self.assertEqual([o.text for o in Outbound.objects.all()], ["همکار"])
+        with mock.patch("automation.ai.reply", side_effect=RuntimeError), mock.patch("automation.handlers._typing_now"):
+            ai_answer({"contact": c.pk, "text": "؟"}); ai_answer({"contact": c.pk, "text": "؟"})
+        self.assertEqual(Notice.objects.count(), 1)
+
+    def test_throttled_provider_does_not_hold_the_worker(self):
+        from inbox import ig
+        from jobs.worker import Retry
+        Setting.put("zernio_key", "k", secret=True)
+        with mock.patch("channels_.zernio.call", side_effect=Retry(600)), mock.patch("time.sleep") as nap:
+            ig.igsync({})
+        nap.assert_not_called()
+
+    def test_ai_limit_survives_a_pause(self):
+        from automation import handlers
+        c = self.contact(self.wa)
+        with mock.patch.object(cache, "set", wraps=cache.set) as st:
+            handlers._ai_budget(c)
+        self.assertEqual(st.call_args.args[2], 86400)
+
+    def test_throttled_posts_page_says_so_and_retries(self):
+        from jobs.worker import Retry
+        with mock.patch("channels_.zernio.content", side_effect=Retry(11)):
+            j = self.client.get(reverse("rule_posts_data", args=[self.ig.pk])).json()
+        self.assertEqual(j["retry"], 11)
+        self.assertNotIn("11", j["error"])
+
+    def test_post_that_could_not_be_cancelled_stays(self):
+        from django.utils import timezone
+        from channels_.zernio import ZernioError
+        from jobs.worker import Retry
+        from publishing.models import ScheduledPost
+        sp = ScheduledPost.objects.create(type="post", media=[], due_at=timezone.now(), zernio_post_id="z")
+        url = reverse("post_delete", args=[sp.pk])
+        with mock.patch("channels_.zernio.delete_post", side_effect=Retry(5)):
+            self.client.post(url)
+        self.assertTrue(ScheduledPost.objects.exists())
+        with mock.patch("channels_.zernio.delete_post", side_effect=ZernioError("gone", "", 404)):
+            self.client.post(url)
+        self.assertFalse(ScheduledPost.objects.exists())
+
+    def test_delayed_post_submit(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from publishing import service
+        from publishing.models import ScheduledPost
+        sp = ScheduledPost.objects.create(type="post", media=["/media/a.jpg"], due_at=timezone.now() + timedelta(hours=2))
+        with mock.patch("channels_.zernio.create_post", return_value={"data": {"id": "z9"}}) as cp:
+            service.submit_later({"id": sp.pk}); service.submit_later({"id": sp.pk})
+        sp.refresh_from_db()
+        self.assertEqual((cp.call_count, sp.zernio_post_id), (1, "z9"))
+
+    def test_same_reply_twice_is_one_message(self):
+        from automation.models import Outbound
+        c = self.contact(self.ig)
+        for _ in range(3):
+            self.client.post(f"/inbox/ig/dm/{c.pk}/", {"act": "reply", "text": "سلام"})
+        self.assertEqual(Outbound.objects.count(), 1)
+
+    def test_sent_message_cannot_be_queued_again(self):
+        o = self.out(self.contact(self.ig), status="sent")
+        self.client.post(reverse("queue_op", args=[o.pk, "now"]))
+        o.refresh_from_db()
+        self.assertEqual(o.status, "sent")
+
+    def test_last_admin_and_unseen_notices(self):
+        from core.models import Notice
+        User.objects.create_user("b", password="p")
+        self.client.post("/settings/?tab=admins", {"act": "admin_del", "pk": f"0{self.root.pk}"})
+        self.assertTrue(User.objects.filter(pk=self.root.pk).exists())
+        a, b = Notice.objects.create(kind="info", title="old"), Notice.objects.create(kind="info", title="new")
+        self.client.post("/notices/read/", {"ids": str(b.pk)})
+        a.refresh_from_db()
+        self.assertFalse(a.read)
+
+    def test_stranger_cannot_upload(self):
+        from django.test import Client
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        r = Client().post("/posts/new/", {"media": SimpleUploadedFile("a.mp4", b"x" * 1_100_000)})
+        self.assertEqual((r.status_code, r.content), (403, b"Login required"))
+
+    def test_hostile_inputs(self):
+        from core import portable
+        from insights import news
+        from django.test import Client
+        self.assertFalse(news.safe_url("https://["))
+        self.assertIsNone(news._day("2026-02-30"))
+        Setting.put("tg_hook_1", "s", secret=True)
+        self.assertEqual(Client().post("/hooks/tg/1/", data="{}", content_type="application/json", headers={"X-Telegram-Bot-Api-Secret-Token": "é"}).status_code, 403)
+        item = {"name": "n", "trigger": "dm", "account": {"kind": "ig"}, "messages": ["m"], "keywords": ["k"], "voice_m4a": 5}
+        r = portable.import_rules({"format": portable.FORMAT, "version": portable.VERSION, "campaigns": [item, {**item, "name": "a\x00"}]})
+        self.assertEqual((r["added"], len(r["skipped"])), (1, 1))
+
+    def test_shipped_compose_file_passes_the_updater_policy(self):
+        import importlib.util
+        import os
+        import re
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        spec = importlib.util.spec_from_file_location("upd", os.path.join(here, "deploy", "update.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+        txt = open(os.path.join(here, "docker-compose.yml"), encoding="utf-8").read()
+        svc = {n: {"cap_add": re.findall(r"\w+", c)} for n, c in re.findall(r"\n  (\w+):\n(?:    .*\n)*?    cap_add: \[(.*?)\]", txt)}
+        self.assertEqual(set(svc), {"db", "caddy"})
+        self.assertEqual(m.compose_policy({"services": svc}), [])
+        self.assertTrue(m.compose_policy({"services": {"web": {"cap_add": ["CHOWN"]}}}))

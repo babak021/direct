@@ -1,7 +1,7 @@
 """Client for the internal Baileys sidecar (unofficial WhatsApp Web; user accepted ban risk)."""
 import os
 import requests
-from jobs.worker import Retry
+from jobs.worker import Retry, maybe_sent
 
 BASE = os.environ.get("WA_URL", "http://wa:3000")
 
@@ -13,12 +13,12 @@ def _h():
 def _req(method, path, **kw):
     try:
         r = requests.request(method, BASE + path, headers=_h(), timeout=20, **kw)
-    except requests.ReadTimeout:
-        if path.startswith("/send"):   # it may already be on the phone: a resend would be a duplicate message
-            raise RuntimeError("ارسال پاسخ نداد؛ شاید رسیده باشد، دوباره فرستاده نشد")
-        raise Retry(30)
-    except requests.RequestException:
-        raise Retry(30)
+    except requests.RequestException as e:
+        if path.startswith("/send") and maybe_sent(e):   # it may already be on the phone: a resend would be a duplicate message
+            raise RuntimeError("ارسال پاسخ نداد؛ شاید رسیده باشد، دوباره فرستاده نشد") from None
+        raise Retry(30) from None
+    if r.status_code == 500 and path.startswith("/send"):   # 503 = not connected (wait); 500 = this message was refused, never loop on it
+        raise RuntimeError("واتس‌اپ این پیام را نپذیرفت")
     if r.status_code >= 500:
         raise Retry(30)
     r.raise_for_status()

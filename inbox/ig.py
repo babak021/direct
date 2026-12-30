@@ -9,7 +9,7 @@ from django.db.models import Max
 from automation.models import Contact, Outbound
 from channels_ import zernio
 from channels_.models import Account
-from jobs.worker import handler
+from jobs.worker import Retry, handler
 from .models import ReadMark, WaMsg
 
 KIND = {"image": "image", "video": "video", "audio": "voice", "voice": "voice", "file": "doc", "sticker": "sticker"}
@@ -65,21 +65,23 @@ def on_event(ev):
     if not acc:
         return
     who = d.get("sender") or {} if m.get("direction") == "incoming" else {}
-    save(acc, cv.get("participantId") or (m.get("senderId") if m.get("direction") == "incoming" else ""), m.get("conversationId") or cv.get("id"), m,
+    c, new = save(acc, cv.get("participantId") or (m.get("senderId") if m.get("direction") == "incoming" else ""), m.get("conversationId") or cv.get("id"), m,
          who.get("name", ""), who.get("username", ""), ((d.get("metadata") or {}).get("metaInteractive") or {}).get("buttons") or ())
+    if new and m.get("direction") == "outgoing" and not m.get("sentVia"):   # the owner answered on the phone: the bot must not talk over it
+        c.outbound.filter(status__in=("pending", "held"), manual=False).update(status="cancelled")
 
 
 def sync(acc, full=False):
     """Light: the newest conversations whose last message we do not have yet. Full: every conversation the provider can list."""
     have = dict(WaMsg.objects.filter(contact__account=acc).values_list("contact__external_id").annotate(m=Max("at")))
     n = left = 0
-    for cv in list(zernio.pages("/conversations", most=400 if full else 1, accountId=acc.external_id, limit=50)):
+    for cv in list(zernio.pages("/conversations", most=400 if full else 1, wait=full, accountId=acc.external_id, limit=50)):
         who, last = cv.get("participantId"), cv.get("updatedTime")
         if not who or not last or (not full and (n >= 25 or (have.get(who) and have[who] >= _t(last)))):
             continue
         n += 1
         c, mine = None, False
-        for m in zernio.pages(f"/conversations/{cv['id']}/messages", most=20, limit=50):
+        for m in zernio.pages(f"/conversations/{cv['id']}/messages", most=20, wait=full, limit=50):
             with transaction.atomic():
                 got, _ = save(acc, who, cv["id"], m, cv.get("participantName") or "", cv.get("participantUsername") or "")
             c, mine = got or c, m.get("direction") == "outgoing"
@@ -91,12 +93,12 @@ def sync(acc, full=False):
     return n, left
 
 
-@handler("igsync")
+@handler("igsync", loose=True)
 def igsync(_p):
     if not zernio.api_key():
         return
     for acc in Account.objects.filter(kind="ig", active=True):
         try:
             sync(acc)
-        except zernio.ZernioError as e:
+        except (zernio.ZernioError, Retry) as e:   # the next run (3 minutes) continues
             logging.getLogger(__name__).warning("instagram sync: %s", e)

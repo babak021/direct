@@ -26,9 +26,9 @@ def release(b, now, daily_max):
     for rid in Backlog.objects.filter(status="queued").order_by().values_list("rule", flat=True).distinct():
         r = Rule.objects.select_related("account").get(pk=rid)
         acc, k = r.account, f"backlog:{r.account_id}"
-        if not (r.active and acc.active and "comment" in r.triggers()) or cache.get(k) or (acc.rest_until and acc.rest_until > now):
+        if not (r.active and acc.active and "comment" in r.triggers()) or r.require_follow or cache.get(k) or (acc.rest_until and acc.rest_until > now):
             continue
-        if Outbound.objects.filter(contact__account=acc, status="pending").exists():
+        if Outbound.objects.filter(contact__account=acc, status__in=("pending", "sending")).exists():
             continue
         sent = Outbound.objects.filter(contact__account__kind="ig", status="sent", manual=False, sent_at__gte=day).count()
         if sent >= int(min(b.daily_cap, daily_max) * SHARE):

@@ -125,14 +125,14 @@ def on_event(p):
             c.conversation_id = str(it["conv"])[:64]
         if it["account"].kind == "wa" and not c.phone:
             c.phone = ("+" + str(it["sender"]).split("@")[0])[:20]
-        if it["kind"] != "comment":
+        if it["kind"] not in ("comment", "live"):   # only a real message opens the 24-hour chat window
             c.last_inbound = now
         # only the fields this handler owns: a full save would undo a handoff/opt-out/flow state written at the same moment
         c.save(update_fields=["name", "username", "conversation_id", "phone", "last_inbound"])
         try:
             with transaction.atomic():
                 Inbound.objects.create(contact=c, kind=it["kind"], text=it["text"], comment_id=it["comment_id"],
-                                       media_id=it["media_id"], external_id=it["ext"][:160], wa_msg_id=it.get("wa_msg_id") or "")
+                                       media_id=it["media_id"], external_id=it["ext"][:160], wa_msg_id=str(it.get("wa_msg_id") or "")[:64])
         except IntegrityError:
             continue
         due = now + timedelta(seconds=Behavior.of(it["account"].kind).debounce_s)
@@ -179,11 +179,9 @@ AI_PER_CONTACT_DAY = 30
 def _ai_budget(c):
     from django.core.cache import cache
     k = f"ai:{c.id}:{timezone.localdate()}"
-    cache.add(k, 0, 86400)
-    try:
-        return cache.incr(k) <= AI_PER_CONTACT_DAY
-    except ValueError:
-        return True
+    n = (cache.get(k) or 0) + 1   # not cache.incr: on the DB cache it resets the lifetime to 5 minutes
+    cache.set(k, n, 86400)
+    return n <= AI_PER_CONTACT_DAY
 
 
 def _queue(c, items, b, kind, instant, run=None, deadline=None):
@@ -194,21 +192,55 @@ def _queue(c, items, b, kind, instant, run=None, deadline=None):
         # one campaign can serve several inbox tabs: remember which one this answer belongs to
         r.extra = {**(r.extra or {}), "tab": "story" if kind.startswith("story") else "comment" if kind in ("comment", "live") else "dm"}
     Outbound.objects.bulk_create(rows)
+    _never_sent([r for r in rows if r.status == "expired"])
     if rows and c.account.kind in ("wa", "tg"):   # do not wait for the next pacer tick
         enqueue("pace", {}, run_at=rows[0].due_at)
 
 
+def _never_sent(rows):
+    """The campaign did not reach the person: their next keyword must bring it, not «already sent»."""
+    Run.objects.filter(pk__in=[r.run_id for r in rows if r.run_id and r.seq == 0]).update(status="failed")
+
+
 def _handoff(c, text):
     """Stop the bot for this contact and tell the operator (bell + unread badge show it)."""
-    from core.models import Notice
     if c.human:
         return
     c.human = True
     c.save(update_fields=["human"])
     c.outbound.filter(status__in=["pending", "held"], manual=False).update(status="cancelled")
+    _alert(c, text)
+
+
+def _alert(c, text):
+    from core.models import Notice
+    if Notice.objects.filter(read=False, url=c.chat_url()).exists():
+        return
     label = {"wa": "واتس‌اپ", "tg": "تلگرام"}.get(c.account.kind, "اینستاگرام")
     who = next((x for x in (c.name, c.username, c.phone) if any(ch.isalnum() for ch in x or "")), "مخاطب بدون نام")   # some people are named "."
     Notice.objects.create(kind="info", title=f"پیام بی‌پاسخ {label} از {who[:50]}", body=(text or "")[:300], url=c.chat_url())
+
+
+@handler("ai", loose=True)
+def ai_answer(p):
+    """Its own job, outside any transaction: the model may need a minute or more."""
+    c = Contact.objects.select_related("account").filter(pk=p["contact"]).first()
+    if not c or c.human or c.opted_out:
+        return
+    began = timezone.now()
+    _typing_now(c)
+    try:
+        ans = ai.reply(c.account.kind, p["text"], c)
+    except Exception as e:  # provider down or key wrong: never loop, tell the operator
+        import logging
+        logging.getLogger(__name__).warning("ai reply failed: %s", redact(e))
+        ans = ""
+    if not ans:
+        return _alert(c, p["text"])
+    c.refresh_from_db(fields=["human", "opted_out"])
+    if c.human or c.opted_out or c.outbound.filter(manual=True, created__gte=began).exists():   # a person took over meanwhile
+        return
+    _queue(c, [{"action": "dm", "text": ans}], Behavior.of(c.account.kind), "dm", False, deadline=timezone.now() + timedelta(hours=6))
 
 
 @handler("think")
@@ -239,7 +271,7 @@ def think(p):
     jobs = [(i.kind, i.text, i.media_id, i.comment_id, i.external_id) for i in comments]
     if dms:
         kind = dms[-1].kind if dms[-1].kind in ("story_reply", "story_mention") else ("welcome" if first_ever else "dm")
-        jobs.append((kind, " ".join(i.text for i in dms), "", "", dms[-1].external_id))
+        jobs.append((kind, " ".join(dict.fromkeys(i.text for i in dms)), "", "", dms[-1].external_id))
     if c.account.kind == "wa" and dms and dms[-1].wa_msg_id:
         c.state["last_wa_msg"] = dms[-1].wa_msg_id
         c.save(update_fields=["state"])
@@ -254,6 +286,9 @@ def think(p):
                 c.save(update_fields=["state"])
                 _queue(c, [{"action": "dm", "text": engine.render(gate.pick((grule.follow_gate or {}).get("ask"), gate.DEFAULT_ASK), c),
                             "extra": {"buttons": btns}}], b, "dm", False)
+                continue
+            if engine.is_keyword(grule, text):   # typed the keyword again instead of tapping: the campaign was not delivered yet
+                _gate_tap(c, grule, b, ev_id)
                 continue
         if kind not in ("comment", "live") and (c.state.get("links_rule") or c.state.get("voice_rule")):
             # they wrote back after a comment reply: send the rest of the campaign (buttons, voice) right away
@@ -285,15 +320,7 @@ def think(p):
             if not _ai_budget(c):   # model calls cost money: bounded per person per day, then a human takes over
                 _handoff(c, text)
                 continue
-            _typing_now(c)
-            try:
-                ans = ai.reply(c.account.kind, text, c)
-            except Exception as e:  # provider down or key wrong: stay silent, never loop
-                import logging
-                logging.getLogger(__name__).warning("ai reply failed: %s", e)
-                continue
-            if ans:
-                _queue(c, [{"action": "dm", "text": ans}], b, "dm", False, deadline=timezone.now() + timedelta(hours=6))
+            enqueue("ai", {"contact": c.id, "text": text})
             continue
         if not rule:
             continue
@@ -372,10 +399,13 @@ def _comment_dm(rule, c, msg):
 def _dm_refused(o, rest):
     """Instagram refused the DM of a comment: never claim «sent to your direct»; invite the person to send the keyword instead."""
     r = o.run.rule if o.run_id else None
+    pub = next((x for x in rest if x.action == "public_reply"), None)
     if not r or not r.keywords or "dm" not in r.triggers():
+        if pub:
+            pub.status = "cancelled"
+            pub.save(update_fields=["status"])
         return
     text = random.choice(backlog.INVITE).format(k=r.keywords[0])
-    pub = next((x for x in rest if x.action == "public_reply"), None)
     if pub:
         pub.text = text
         pub.save(update_fields=["text"])
@@ -518,7 +548,14 @@ def _typing(o):
         pass  # typing is cosmetic
 
 
-@handler("pace")
+def recover_sending():
+    """Rows a crash left between «sending» and «sent». Instagram takes an idempotency key, so a resend is safe; the others would duplicate."""
+    q = Outbound.objects.filter(status="sending")
+    q.filter(contact__account__kind="ig").update(status="pending")
+    q.update(status="failed", error="ارسال نیمه‌کاره ماند؛ شاید رسیده باشد، دوباره فرستاده نشد")
+
+
+@handler("pace", loose=True)
 def pace(_p):
     b = Behavior.load()
     now = timezone.now()
@@ -537,9 +574,9 @@ def pace(_p):
             o.typing_at, o.typed, o.status = o.due_at - timedelta(seconds=8), False, "pending"
         Outbound.objects.bulk_update(held, ["due_at", "typing_at", "typed", "status"])
     # expire
-    for o in Outbound.objects.filter(status="pending", deadline__lt=now):
-        o.status, o.error = "expired", "زمان مجاز پاسخ گذشت — دستی جواب بده"
-        o.save(update_fields=["status", "error"])
+    late = list(Outbound.objects.filter(status="pending", deadline__lt=now))
+    Outbound.objects.filter(pk__in=[o.pk for o in late], status="pending").update(status="expired", error="زمان مجاز پاسخ گذشت — دستی جواب بده")
+    _never_sent(late)
     # typing indicators
     for o in Outbound.objects.select_related("contact__account").filter(
             status="pending", typed=False, typing_at__lte=now, due_at__gt=now)[:3]:   # cosmetic: never let it delay real sends
@@ -549,68 +586,68 @@ def pace(_p):
     # one person per account per tick; all parts of one answer (text, buttons, voice, comment reply) go out together
     day_start = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
     for acc in Account.objects.filter(active=True):
-        with transaction.atomic():
-            acc = Account.objects.select_for_update(skip_locked=True).filter(pk=acc.pk).first()
-            if not acc:
-                continue
-            b = Behavior.of(acc.kind)
-            if acc.kind != "ig":
-                acc.rest_until = None
-            resting = acc.rest_until and acc.rest_until > now
-            if acc.rest_until and not resting:
-                acc.rest_until, acc.sent_since_rest = None, 0
-                acc.save(update_fields=["rest_until", "sent_since_rest"])
-            if acc.last_send_at and acc.last_send_at + timedelta(seconds=random.uniform(b.gap_min_s, b.gap_max_s)) > now:
-                continue
-            q = Outbound.objects.select_related("contact__account").filter(
-                contact__account=acc, status="pending", due_at__lte=now)
-            if resting or b.paused:
-                q = q.filter(manual=True)  # resting/paused: only the operator's own manual replies go out
-            cap = b.wa_daily_cap if acc.kind == "wa" else b.daily_cap
-            scope = Outbound.objects.filter(status="sent", manual=False, sent_at__gte=day_start)
-            if acc.kind == "ig":  # Zernio's 10,000/month allowance is per team, so Instagram accounts share one daily ceiling
-                cap = min(cap, ZERNIO_DAILY_MAX)
-                scope = scope.filter(contact__account__kind="ig")
-            else:
-                scope = scope.filter(contact__account=acc)
-            sent_today = scope.count()
-            if sent_today >= cap:
-                q = q.filter(manual=True)
-            o = next((o for o in q.order_by("due_at", "seq")[:20]
-                      if not Outbound.objects.filter(contact=o.contact, status="pending", run=o.run, seq__lt=o.seq).exists()), None)
-            if not o:
-                continue
-            rest = [] if o.manual else list(Outbound.objects.select_related("contact__account").filter(
-                contact=o.contact, run=o.run, status="pending", manual=False, seq__gt=o.seq).order_by("seq"))
-            done = 0
-            for x in [o, *rest]:
-                try:
-                    _send(x)
-                except Retry as r:   # the rest keeps its order and follows this one
-                    x.due_at = now + timedelta(seconds=r.seconds)
-                    x.save(update_fields=["due_at"])
-                    break
-                except Exception as e:
-                    x.status, x.error = "failed", redact(e)[:500]
-                    x.save(update_fields=["status", "error"])
-                    if x.run_id and x is o:
-                        Run.objects.filter(pk=x.run_id).update(status="failed")
-                    if x.action == "private_reply":
-                        _dm_refused(x, rest)
-                    continue
-                x.status, x.sent_at = "sent", timezone.now()
-                x.save(update_fields=["status", "sent_at"])
-                if x.run_id and x is o:
-                    Run.objects.filter(pk=x.run_id).update(status="sent")
-                done += 1
-            if not done:
-                continue
-            acc.last_send_at = timezone.now()
-            if not o.manual:
-                acc.sent_since_rest += 1   # one answer, however many parts it has
-                if acc.sent_since_rest >= b.burst_size:
-                    acc.rest_until = now + timedelta(minutes=random.uniform(b.rest_min_m, b.rest_max_m))
-            acc.save(update_fields=["last_send_at", "sent_since_rest", "rest_until"])
+        _pace_account(acc, now, day_start)
+
+
+def _pace_account(acc, now, day_start):
+    b = Behavior.of(acc.kind)
+    if acc.kind != "ig":
+        acc.rest_until = None
+    resting = acc.rest_until and acc.rest_until > now
+    if acc.rest_until and not resting:
+        acc.rest_until, acc.sent_since_rest = None, 0
+        acc.save(update_fields=["rest_until", "sent_since_rest"])
+    if acc.last_send_at and acc.last_send_at + timedelta(seconds=random.uniform(b.gap_min_s, b.gap_max_s)) > now:
+        return
+    q = Outbound.objects.select_related("contact__account").filter(contact__account=acc, status="pending", due_at__lte=now)
+    if resting or b.paused:
+        q = q.filter(manual=True)  # resting/paused: only the operator's own manual replies go out
+    cap = b.wa_daily_cap if acc.kind == "wa" else b.daily_cap
+    scope = Outbound.objects.filter(status="sent", manual=False, sent_at__gte=day_start)
+    if acc.kind == "ig":  # Zernio's 10,000/month allowance is per team, so Instagram accounts share one daily ceiling; comment replies are free
+        cap = min(cap, ZERNIO_DAILY_MAX)
+        scope = scope.filter(contact__account__kind="ig").exclude(action="public_reply")
+    else:
+        scope = scope.filter(contact__account=acc)
+    if scope.count() >= cap:
+        q = q.filter(manual=True)
+    o = next((o for o in q.order_by("due_at", "seq")[:20]
+              if not Outbound.objects.filter(contact=o.contact, status="pending", run=o.run, seq__lt=o.seq).exists()), None)
+    if not o:
+        return
+    rest = [] if o.manual else list(Outbound.objects.select_related("contact__account").filter(
+        contact=o.contact, run=o.run, status="pending", manual=False, seq__gt=o.seq).order_by("seq"))
+    done = 0
+    for x in [o, *rest]:
+        # claimed and committed before the request: a crash cannot send it twice, and a cancel by the operator still wins
+        if not Outbound.objects.filter(pk=x.pk, status="pending").update(status="sending"):
+            continue
+        try:
+            _send(x)
+        except Retry as r:   # the rest keeps its order and follows this one
+            x.status, x.due_at = "pending", now + timedelta(seconds=r.seconds)
+            x.save(update_fields=["status", "due_at"])
+            break
+        except Exception as e:
+            x.status, x.error = "failed", redact(e)[:500]
+            x.save(update_fields=["status", "error"])
+            _never_sent([x])
+            if x.action == "private_reply":
+                _dm_refused(x, rest)
+            continue
+        x.status, x.sent_at = "sent", timezone.now()
+        x.save(update_fields=["status", "sent_at"])
+        if x.run_id and x.seq == 0:
+            Run.objects.filter(pk=x.run_id).update(status="sent")
+        done += 1
+    if not done:
+        return
+    acc.last_send_at = timezone.now()
+    if not o.manual:
+        acc.sent_since_rest += 1   # one answer, however many parts it has
+        if acc.sent_since_rest >= b.burst_size:
+            acc.rest_until = now + timedelta(minutes=random.uniform(b.rest_min_m, b.rest_max_m))
+    acc.save(update_fields=["last_send_at", "sent_since_rest", "rest_until"])
 
 
 def clean_tmp(max_age_s=6 * 3600):
@@ -647,7 +684,7 @@ def retention(now=None):
     return n
 
 
-@handler("sync")
+@handler("sync", loose=True)
 def sync(_p):
     from automation.models import SeenEvent
     SeenEvent.objects.filter(created__lt=timezone.now() - timedelta(days=7)).delete()

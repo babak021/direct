@@ -242,8 +242,8 @@ except Exception: print(0)" 2>/dev/null || echo 0)
 # cfg_run <ok-key|-> <fail-key|-> <args…>: secrets travel through the environment, never argv
 cfg_run() {
   local okk=$1 failk=$2 out; shift 2
-  if out=$(DIRECT_ADMIN_PASSWORD="$ADMIN_PASS" DIRECT_AI_KEY="$AI_KEY" DIRECT_TG_TOKEN="$TG_TOKEN" \
-       docker compose exec -T -e DIRECT_ADMIN_PASSWORD -e DIRECT_AI_KEY -e DIRECT_TG_TOKEN web python manage.py configure "$@" 2>&1); then
+  if out=$(DIRECT_ADMIN_PASSWORD="$ADMIN_PASS" DIRECT_AI_KEY="$AI_KEY" DIRECT_TG_TOKEN="${CFG_TG:-}" DIRECT_ZERNIO_KEY="${CFG_ZER:-}" \
+       docker compose exec -T -e DIRECT_ADMIN_PASSWORD -e DIRECT_AI_KEY -e DIRECT_TG_TOKEN -e DIRECT_ZERNIO_KEY web python manage.py configure "$@" 2>&1); then
     [ "$okk" = - ] || ok "$okk"; return 0
   fi
   warn "$failk" "$(printf '%s' "$out" | tail -n1 | cut -c1-160)"; return 1
@@ -254,11 +254,11 @@ configure_panel() {
   if [ -n "$ADMIN_USER" ]; then cfg_run adm_made adm_fail --admin-user "$ADMIN_USER" --admin-password "" || ADMIN_USER=; fi
   if [ -n "$AI_URL" ] && [ -n "$AI_MODEL" ]; then cfg_run ai_ok cfg_fail --ai-url "$AI_URL" --ai-model "$AI_MODEL" || true; fi
   if [ -n "$ZERNIO_KEY" ]; then
-    if [ "$public" = 1 ]; then cfg_run zer_ok zer_fail --zernio-key "$ZERNIO_KEY" --webhook || true
-    else cfg_run zer_ok zer_fail --zernio-key "$ZERNIO_KEY" || true; warn dns_ipmode; fi
+    if [ "$public" = 1 ]; then CFG_ZER=$ZERNIO_KEY cfg_run zer_ok zer_fail --webhook || true
+    else CFG_ZER=$ZERNIO_KEY cfg_run zer_ok zer_fail || true; warn dns_ipmode; fi
   fi
   if [ -n "$TG_TOKEN" ]; then
-    if [ "$public" = 1 ]; then cfg_run tg_ok tg_fail --tg-token "$TG_TOKEN" || true; else warn dns_ipmode; fi
+    if [ "$public" = 1 ]; then CFG_TG=$TG_TOKEN cfg_run tg_ok tg_fail || true; else warn dns_ipmode; fi
   fi
 }
 

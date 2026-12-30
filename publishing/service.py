@@ -1,7 +1,9 @@
 """Post lifecycle: outcome from webhook/poll -> status; uploaded files are kept KEEP_H hours after the post time, then swept."""
 import os
 from django.conf import settings
+from django.utils import timezone
 from core.redact import redact
+from jobs.worker import Retry, handler
 from .models import ScheduledPost
 
 MAX_AHEAD_H = 72  # panel decision: schedule between 1 h and 72 h ahead
@@ -61,3 +63,20 @@ def poll(get_post, now, grace_min=15):
             finish(sp, "published")
         elif st in ("failed", "partial"):
             finish(sp, "failed", "انتشار ناموفق بود")
+
+
+@handler("post_submit")
+def submit_later(p):
+    """The provider was busy when the post was scheduled: keep trying until its time comes."""
+    from core.views import _perr, submit_post
+    sp = ScheduledPost.objects.filter(pk=p["id"], status="scheduled", zernio_post_id="").first()
+    if not sp:
+        return
+    if timezone.now() > sp.due_at:
+        return finish(sp, "failed", "تا زمان انتشار، اینستاگرام پاسخ نداد")
+    try:
+        submit_post(sp)
+    except Retry:
+        raise
+    except Exception as e:  # noqa: BLE001
+        finish(sp, "failed", _perr(e, 500))

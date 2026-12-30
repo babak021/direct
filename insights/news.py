@@ -41,7 +41,10 @@ def sources():
 def safe_url(u, resolve=False):
     """https only, public names only: the admin lists sources but the server must never be pointed at its own network.
     resolve=True (at fetch time) also resolves the name: 127.1, nip.io, host.docker.internal etc. are refused."""
-    p = urlparse(u)
+    try:
+        p = urlparse(u)
+    except ValueError:   # e.g. https://[
+        return False
     if p.scheme != "https" or not p.hostname or p.hostname in ("localhost",) or "." not in p.hostname:
         return False
     try:
@@ -59,16 +62,25 @@ def safe_url(u, resolve=False):
     return bool(ips) and all(ip.is_global for ip in ips)
 
 
+def _day(w):
+    """date of «YYYY-MM» or «YYYY-MM-DD», None when it does not exist (2026-02-30)."""
+    import datetime
+    try:
+        return datetime.date.fromisoformat(w if len(w) == 10 else w + "-01")
+    except ValueError:
+        return None
+
+
 def show():
     """[(Persian date, text, source)] newest to oldest."""
     from core.templatetags.ui import dd
-    import datetime
     ensure_seed()
     rows = []
     for n in AlgoNote.objects.all():
-        y, m, *dday = n.when.split("-")
-        label = dd(datetime.date(int(y), int(m), int(dday[0]) if dday else 1))
-        rows.append((n.when, label[:7] if not dday else label, n.text, n.source))
+        if not _day(n.when):
+            continue
+        label = dd(_day(n.when))
+        rows.append((n.when, label[:7] if len(n.when) == 7 else label, n.text, n.source))
     rows.sort(key=lambda r: r[0], reverse=True)
     return [(r[1], r[2], r[3]) for r in rows]
 
@@ -122,7 +134,7 @@ def parse(raw, allowed):
         if not isinstance(x, dict):
             continue
         w, t, s = str(x.get("when", "")).strip(), str(x.get("text", "")).strip(), str(x.get("source", "")).strip()
-        if WHEN.match(w) and 8 <= len(t) <= 400 and 1 <= int(w[5:7]) <= 12 and s in allowed:
+        if WHEN.match(w) and 8 <= len(t) <= 400 and _day(w) and s in allowed:
             out.append((w, t, s))
     return out[:6]
 
@@ -149,7 +161,7 @@ def refresh(ask=None):
     return added
 
 
-@handler("algo_news")
+@handler("algo_news", loose=True)
 def job(_p):
     try:
         refresh()

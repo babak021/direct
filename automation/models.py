@@ -111,7 +111,7 @@ class Run(models.Model):
 
 
 class Outbound(models.Model):
-    STATUS = [("pending", "در صف"), ("held", "نگه‌داشته"), ("sent", "ارسال شد"), ("failed", "خطا"),
+    STATUS = [("pending", "در صف"), ("held", "نگه‌داشته"), ("sending", "در حال ارسال"), ("sent", "ارسال شد"), ("failed", "خطا"),
               ("expired", "منقضی"), ("cancelled", "لغو")]
     contact = models.ForeignKey(Contact, on_delete=models.CASCADE, related_name="outbound")
     run = models.ForeignKey(Run, null=True, blank=True, on_delete=models.SET_NULL)

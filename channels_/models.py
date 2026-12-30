@@ -10,7 +10,7 @@ class Account(models.Model):
     kind = models.CharField(max_length=2, choices=KINDS)
     external_id = models.CharField(max_length=64)  # zernio accountId | wa jid | tg bot id
     username = models.CharField(max_length=120, blank=True)
-    avatar = models.URLField(max_length=500, blank=True)
+    avatar = models.URLField(max_length=2000, blank=True)
     secret = models.TextField(blank=True)  # encrypted bot token (tg)
     active = models.BooleanField(default=True)
     last_send_at = models.DateTimeField(null=True, blank=True)

@@ -4,6 +4,11 @@ All notable changes to Direct Panel. Versions follow [Semantic Versioning](https
 Only signed tags `vX.Y.Z` are releases; installs and the in-panel updater never install anything else.
 
 ## [Unreleased]
+### Fixed
+- Full review: a slow model or a throttled provider no longer delays receiving and sending messages; a restart cannot duplicate or lose messages; a campaign that was not delivered can be asked for again; a post that could not be cancelled stays in the list; busy-provider errors are readable and the posts page retries by itself; image previews and the page picture show again; updates accept the shipped compose file and check every service.
+### Security
+- Hardening across the panel, the webhooks, the installer and the updater; details are not published.
+
 ### Changed
 - The campaign reminder goes only to someone who sends the keyword itself again; a sentence containing it, or any other message, gets none.
 
@@ -11,7 +16,7 @@ Only signed tags `vX.Y.Z` are releases; installs and the in-panel updater never 
 - Inbox, Instagram, Direct: the full conversation as on the phone, including campaign messages (with their buttons) and replies typed in the Instagram app. `manage.py ig_history` imports what already exists; older conversations load in steps of 150.
 - The WhatsApp/Telegram AI can look things up on a fixed list of official sites (Setting `ai_wa_search` / `ai_tg_search`, space separated); sources are never shown to the contact.
 - WhatsApp and Telegram no longer follow Instagram's human-like settings: they answer at once, round the clock and without rests. Each has its own two speed fields.
-- AI answers follow the owner's instruction for length, see the last 20 messages and the current day and time, and know they have no search tool.
+- AI answers follow the owner's instruction for length, see the last 20 messages and the current day and time.
 - Text, buttons and voice of a campaign are sent together, one right after the other. Comment campaigns now send the voice too: at once when the chat is open, otherwise as soon as the person writes back (Instagram allows one text message per comment).
 - Bell: notices name the person, the channel and the time, link to the chat, and leave the list once seen.
 - One campaign can answer post comments, story replies and direct messages together, with one text and once per person.

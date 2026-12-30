@@ -75,7 +75,8 @@ PASSWORD_HASHERS = ["django.contrib.auth.hashers.ScryptPasswordHasher", "django.
 AUTH_PASSWORD_VALIDATORS = [{"NAME": "core.setup.StrongPasswordValidator"},
                             {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"}]
 SETUP_TOKEN = os.environ.get("SETUP_TOKEN", "")
-CACHES = {"default": {"BACKEND": "django.core.cache.backends.db.DatabaseCache", "LOCATION": "cache"}}
+CACHES = {"default": {"BACKEND": "django.core.cache.backends.db.DatabaseCache", "LOCATION": "cache",
+                      "OPTIONS": {"MAX_ENTRIES": 50000}}}   # default 300 would drop login-lock and AI-limit counters
 ADMIN_PATH = os.environ.get("ADMIN_PATH") or "admin-disabled-" + SECRET_KEY[:16]
 # secrets: env first (customer pastes into .env), DB fallback
 ZERNIO_API_KEY = os.environ.get("ZERNIO_API_KEY", "")

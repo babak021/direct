@@ -19,7 +19,7 @@ beat();setInterval(beat,5000);addEventListener("pagehide",function(){L.setItem(k
 {% block body %}
 <div class="shell">
   <aside class="side">
-    <div class="brand" title="{{ PAGE_NAME }}">{% if LOGO %}<img src="{{ LOGO }}" alt="">{% else %}<i aria-hidden="true">{{ PAGE_NAME|slice:":1" }}</i>{% endif %}<bdi>{{ PAGE_NAME }}</bdi></div>
+    <div class="brand" title="{{ PAGE_NAME }}">{% if LOGO %}<img src="{{ LOGO }}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">{% else %}<i aria-hidden="true">{{ PAGE_NAME|slice:":1" }}</i>{% endif %}<bdi>{{ PAGE_NAME }}</bdi></div>
     {% with p=request.resolver_match.url_name %}
     <nav class="nav">
       <a href="{% url 'dashboard' %}" class="{% if p == 'dashboard' %}on{% endif %}" title="داشبورد"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg><span>داشبورد</span></a>
@@ -68,7 +68,7 @@ s.style.setProperty('--lw',(w+2)+'px');s.style.setProperty('--bw',Math.min(bw,sw
   function rows(){return [].slice.call(b.querySelectorAll('.nt[data-id]'))}
   window.bellSeen=function(){
     var r=rows();if(seen||!r.length)return;seen=true;
-    var fd=new FormData();fd.append('upto',Math.max.apply(null,r.map(function(x){return +x.dataset.id})));
+    var fd=new FormData();fd.append('ids',r.map(function(x){return x.dataset.id}).join(','));
     fetch("{% url 'notices_read' %}",{method:'POST',body:fd,headers:{'X-CSRFToken':'{{ csrf_token }}'},credentials:'same-origin',keepalive:true}).then(function(x){
       if(!x.ok){seen=false;return}
       var g=b.querySelector('.bdg');if(g)g.remove();if(!shown())clear();

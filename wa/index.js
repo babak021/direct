@@ -47,11 +47,11 @@ export function makeOutbox (sendFn, max = 5000, maxBytes = 64e6) {
     } finally { busy = false }
   }
   // bounded by count AND bytes (container memory is capped): when full, the oldest batch goes first
-  return { push (b) { const n = size(b); q.push({ b, n }); bytes += n; while (q.length > 1 && (q.length > max || bytes > maxBytes)) bytes -= q.shift().n; return run() }, run, size: () => q.length }
+  return { push (b) { const n = size(b); q.push({ b, n }); bytes += n; while (q.length > 1 && (q.length > max || bytes > maxBytes)) bytes -= q.shift().n; return run() }, run, size: () => q.length, dump: () => q.map(x => x.b) }
 }
 const deliver = async body => {
   try {
-    const r = await fetch(HOOK, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-WA-Secret': SECRET }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) })
+    const r = await fetch(HOOK, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-WA-Secret': SECRET }, body: JSON.stringify(body, (k, v) => typeof v === 'string' ? v.replaceAll('\0', '').toWellFormed() : v), signal: AbortSignal.timeout(20000) })
     return r.ok || (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429)   // a rejected batch is dropped, never blocks the line
   } catch { return false }
 }
@@ -214,5 +214,10 @@ export const server = http.createServer(async (req, res) => {
 if (process.env.NODE_ENV !== 'test') {
   process.on('unhandledRejection', e => log.error({ err: String(e?.message || e) }, 'unhandledRejection'))   // one bad packet must not kill the session
   process.on('uncaughtException', e => log.error({ err: String(e?.message || e) }, 'uncaughtException'))
+  // messages the panel has not taken yet survive a restart (a replay is harmless: the panel keeps one row per message id)
+  const KEEP = '/data/outbox.json'
+  try { for (const b of JSON.parse(fs.readFileSync(KEEP, 'utf8'))) outbox.push(b) } catch {}
+  fs.rmSync(KEEP, { force: true })
+  process.once('SIGTERM', () => { try { if (outbox.size()) fs.writeFileSync(KEEP, JSON.stringify(outbox.dump()), { mode: 0o600 }) } finally { process.exit(0) } })
   server.listen(3000); start()
 }

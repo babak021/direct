@@ -46,7 +46,7 @@ def export(rules):
 
 # ---------- validation ------------------------------------------------------
 def _s(v, n, what, blank=True):
-    if not isinstance(v, str) or len(v.strip()) > n or (not blank and not v.strip()):
+    if not isinstance(v, str) or "\x00" in v or len(v.strip()) > n or (not blank and not v.strip()):
         raise ValueError(f"{what} نامعتبر است")
     return v.strip()
 
@@ -132,12 +132,12 @@ def clean_item(raw, accs):
             _url(att)
         except ValidationError:
             raise ValueError("لینک پیوست نامعتبر است")
-    want = (raw.get("media_id") if isinstance(raw.get("media_id"), str) else "").strip()[:64] if {"comment", "live"} & {trigger, *also} else ""
+    want = (raw.get("media_id") if isinstance(raw.get("media_id"), str) else "").replace("\x00", "").strip()[:64] if {"comment", "live"} & {trigger, *also} else ""
     mid = want if exact and not Rule.objects.filter(account=acc, media_id=want).exists() else ""
     return dict(account=acc, name=name, trigger=trigger, also=also, keywords=_strs(raw.get("keywords", []), "کلمات کلیدی", 50, 60), media_id=mid,
                 public_replies=_strs(raw.get("public_replies", []), "ریپلای", 5, 300), messages=msgs, attachment_url=att, buttons=buttons,
                 flow=steps, reminders=_strs(raw.get("reminders", []), "یادآوری", 5, 1000), require_follow=follow, follow_gate=gate,
-                instant=bool(raw.get("instant")), active_in=bool(raw.get("active")) and not (want and not mid), needs_post=bool(want and not mid)), raw.get("voice_m4a") or ""
+                instant=bool(raw.get("instant")), active_in=bool(raw.get("active")) and not (want and not mid), needs_post=bool(want and not mid)), raw["voice_m4a"] if isinstance(raw.get("voice_m4a"), str) else ""
 
 
 def _attach_voice(rule, b64):

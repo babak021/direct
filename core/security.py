@@ -17,7 +17,7 @@ class ThrottledLogin(auth.LoginView):
 
     def _keys(self):
         ip = _ip(self.request)
-        user = (self.request.POST.get("username") or "").lower()[:64]
+        user = (self.request.POST.get("username") or "").replace("\x00", "").lower()[:64]
         return f"lf:ip:{ip}", f"lf:iu:{ip}:{user}", f"lf:u:{user}"
 
     def post(self, request, *a, **kw):
@@ -64,6 +64,9 @@ class NullByteGuard:
         self.get_response = get_response
 
     def __call__(self, request):
+        # Django parses an upload before the login check runs: a stranger must not make the server write it to disk
+        if request.content_type == "multipart/form-data" and to_int(request.META.get("CONTENT_LENGTH"), 0) > 1_000_000 and not request.user.is_authenticated:
+            return HttpResponse("Login required", status=403, content_type="text/plain")
         # POST is parsed here only for url-encoded forms: touching request.POST on multipart would read a whole upload before login
         # multipart only for a signed-in user (this middleware runs after auth); hooks are JSON and the login form is url-encoded
         form = request.method == "POST" and (request.content_type == "application/x-www-form-urlencoded"

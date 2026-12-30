@@ -184,6 +184,9 @@ def _handle_post(request, c, p, g):
         if not cid or not c.inbound.filter(comment_id=cid).exists():
             return messages.error(request, "کامنتی برای پاسخ پیدا نشد")
         action = "private_reply" if request.POST.get("mode") == "private" else "public_reply"
+    from core.views import _twice
+    if _twice(request, f"reply:{c.pk}"):
+        return
     Outbound.objects.create(contact=c, action=action, text=text, comment_id=cid, extra={"tab": g}, manual=True, due_at=timezone.now())
     c.outbound.filter(status__in=["pending", "held"], manual=False).update(status="cancelled")
 
@@ -216,6 +219,12 @@ def _chan(p, g, wa_page):
     if p != "ig":
         raise Http404
     return p, g
+
+
+def _qs(request):
+    q = request.GET.copy()
+    q.pop("sel", None)   # added by the list itself; kept here it would grow with every refresh
+    return q.urlencode()
 
 
 def _paged(request, p, g, q, only):
@@ -254,7 +263,7 @@ def page(request, p="ig", g="dm", pk=None, wa_page=False):
     counts = unread_counts()
     ctx = {"p": p, "g": g, "c": c, "q": q, "only": only, **_paged(request, p, g, q, only), "platforms": PLATFORMS, "groups": [(k, GROUPS[k][0]) for k in _groups(p)],
            "counts": {f"{a}_{b}": n for (a, b), n in counts.items()}, "p_total": {a: sum(n for (x, _), n in counts.items() if x == a) for a, _ in PLATFORMS},
-           "qs": request.GET.urlencode(), "u": _urls(p, g, wa_page), "wa_page": wa_page}
+           "qs": _qs(request), "u": _urls(p, g, wa_page), "wa_page": wa_page}
     if wa_page:
         ctx.update(tab="chats", wa_down=_wa_down() if p == "wa" else False)
     if c:
@@ -272,7 +281,7 @@ def rows_part(request, p="wa", g="dm", wa_page=False):
     _check(p, g)
     sel = to_int(request.GET.get("sel"))
     return render(request, "_ix_list.html", {"p": p, "g": g, **_paged(request, p, g, request.GET.get("q", "").strip()[:60], request.GET.get("unread") == "1"), "sel": sel,
-                                              "qs": request.GET.urlencode(), "u": _urls(p, g, wa_page)})
+                                              "qs": _qs(request), "u": _urls(p, g, wa_page)})
 
 
 @login_required

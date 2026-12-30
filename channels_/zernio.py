@@ -9,9 +9,9 @@ V1 = "https://zernio.com/api/v1"  # connect is still documented on v1
 
 
 class ZernioError(Exception):
-    def __init__(self, msg, code=""):
+    def __init__(self, msg, code="", status=0):
         super().__init__(msg)
-        self.code = code
+        self.code, self.status = code, status
 
 
 COOL = "zernio:cooldown"   # shared by web + worker (DB cache): after a 429 nobody calls Zernio until it ends
@@ -59,15 +59,16 @@ def call(method, path, base=V2, idem=None, key=None, cosmetic=False, **kw):
     body = r.json() if r.content else {}
     if r.status_code >= 400:
         e = body.get("error") if isinstance(body.get("error"), dict) else {"message": body.get("error")}
-        raise ZernioError(e.get("message") or r.text[:300], "bad_key" if r.status_code == 401 else e.get("code", ""))
+        raise ZernioError(e.get("message") or r.text[:300], "bad_key" if r.status_code == 401 else e.get("code", ""), r.status_code)
     post = body.get("post") if isinstance(body, dict) else None
     if r.status_code == 207 or (isinstance(post, dict) and post.get("status") == "failed"):
         raise ZernioError(str((post or {}).get("platforms"))[:500], "publish_failed")
     return body
 
 
-def pages(path, most=400, **params):
-    """Every row of a cursor-paged list, slowly: bulk reads must not use up the rate limit the live replies need."""
+def pages(path, most=400, wait=True, **params):
+    """Every row of a cursor-paged list, slowly: bulk reads must not use up the rate limit the live replies need.
+    wait=False: a throttled provider ends the read (Retry) instead of sleeping."""
     import time
     for _ in range(most):
         for left in range(8, -1, -1):
@@ -75,7 +76,7 @@ def pages(path, most=400, **params):
                 r = call("GET", path, params=params)
                 break
             except Retry as e:
-                if not left:
+                if not left or not wait:
                     raise
                 time.sleep(min(e.seconds, 120))
         yield from r.get("data", [])
@@ -237,7 +238,7 @@ def reconcile(max_age=60):
             name, pic = a.get("username") or "", a.get("profilePicture") or ""
             if name:
                 Account.objects.filter(kind="ig", external_id=a["id"]).exclude(username=name).update(username=name)
-            if pic.startswith("https://") and len(pic) <= 500:
+            if pic.startswith("https://") and len(pic) <= 2000:
                 Account.objects.filter(kind="ig", external_id=a["id"]).exclude(avatar=pic).update(avatar=pic)
     from channels_.models import Account
     for ext, ok in got.items():

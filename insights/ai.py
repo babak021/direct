@@ -80,7 +80,7 @@ def packet(rep):
     return out
 
 
-@handler("insights_ai")
+@handler("insights_ai", loose=True)
 def run(p):
     rep = AiReport.objects.get(pk=p["id"])
     try:

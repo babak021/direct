@@ -15,8 +15,8 @@ class Command(BaseCommand):
 
     def handle(self, *a, rule, dry_run=False, **kw):
         r = Rule.objects.select_related("account").filter(pk=rule).first()
-        if not r or "comment" not in r.triggers() or not r.media_id or not r.keywords:
-            raise CommandError("needs a comment campaign with a post and keywords")
+        if not r or "comment" not in r.triggers() or not r.media_id or not r.keywords or r.require_follow:
+            raise CommandError("needs a comment campaign with a post and keywords, without the follow condition")
         ext, people, n = r.account.external_id, {}, Counter()
         for c in zernio.pages("/comments", accountId=ext, postId=r.media_id, limit=50):
             f = c.get("from") or {}

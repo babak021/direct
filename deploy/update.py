@@ -211,6 +211,9 @@ def sync():
     return {"tag": tag, "sha": g("rev-parse", "HEAD"), "subject": g("log", "-1", "--format=%s")[:200], "date": g("log", "-1", "--format=%cI")}
 
 
+CAPS = {"caddy": {"NET_BIND_SERVICE"}, "db": {"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"}}   # what the shipped compose file needs, nothing more
+
+
 def compose_policy(conf):
     """-> list of problems in a `docker compose config --format json` result. A release may not widen the containers' power."""
     bad = [f"top-level {k}" for k in ("secrets", "configs") if conf.get(k)]   # file: entries read host files
@@ -222,7 +225,7 @@ def compose_policy(conf):
         for k in ("network_mode", "pid", "ipc", "userns_mode", "uts", "cgroup"):
             if str(svc.get(k) or "").startswith(("host", "container:")):
                 bad.append(f"{name}: {k}={svc.get(k)}")
-        if set(svc.get("cap_add") or []) - {"NET_BIND_SERVICE"}:
+        if {str(c).removeprefix("CAP_") for c in svc.get("cap_add") or []} - CAPS.get(name, set()):
             bad.append(f"{name}: cap_add")
         if svc.get("devices"):
             bad.append(f"{name}: devices")
@@ -340,16 +343,23 @@ HEALTH_PY = ("import urllib.request as u, urllib.error as e\n"
              "except Exception: print(0)")
 
 
-def healthy(wait=150):
+def _services_ok():
+    q = lambda *a: subprocess.run(["docker", "compose", *a], cwd=ROOT, capture_output=True, text=True, timeout=30).stdout
+    raw = q("ps", "-a", "--format", "json").strip()
+    rows = json.loads(raw) if raw.startswith("[") else [json.loads(x) for x in raw.splitlines()]   # older compose prints one array
+    up = {r["Service"] for r in rows if r.get("State") == "running" and r.get("Health") != "unhealthy"}
+    want = set(q("config", "--services").split())
+    return bool(want) and want <= up
+
+
+def healthy(wait=300):
     end = time.time() + wait
     while time.time() < end:
         try:   # every docker call bounded: a stuck daemon must end in a rollback, not a hang
             r = subprocess.run(["docker", "compose", "exec", "-T", "web", "python", "-c", HEALTH_PY], cwd=ROOT, capture_output=True, text=True, timeout=30)
             if r.stdout.strip().isdigit() and 200 <= int(r.stdout.strip()) < 500:   # 403 before setup is still a working Django
                 time.sleep(15)                                   # catch a crash loop right after start
-                run = subprocess.run(["docker", "compose", "ps", "--status", "running", "--services"], cwd=ROOT, capture_output=True, text=True, timeout=30).stdout.split()
-                bad = subprocess.run(["docker", "compose", "ps", "--filter", "health=unhealthy", "--services"], cwd=ROOT, capture_output=True, text=True, timeout=30).stdout.split()
-                return all(s in run for s in ("web", "worker")) and not bad
+                return _services_ok()
         except subprocess.TimeoutExpired:
             pass
         time.sleep(5)
@@ -402,8 +412,8 @@ def do_apply(r, rollback_from=None):
         compose("build", "--pull", "web", "worker", "wa")
         save(phase="restarting", msg="راه‌اندازی مجدد سرویس‌ها…")
         compose("up", "-d", "--remove-orphans")                       # recreates only services whose image or config changed
-        names = ["web", "worker", "wa"] + (["caddy"] if digest(os.path.join(ROOT, "Caddyfile")) != caddy_before else [])
-        compose("up", "-d", "--force-recreate", *names)
+        if digest(os.path.join(ROOT, "Caddyfile")) != caddy_before:   # a mounted file: compose cannot see that it changed
+            compose("up", "-d", "--force-recreate", "caddy")
         save(phase="verifying", msg="بررسی سلامت پنل…")
         if not healthy():
             raise RuntimeError("پنل بعد از به‌روزرسانی سالم بالا نیامد")
@@ -505,9 +515,9 @@ def run():
     prepare()
     lock = open(LOCK, "a")
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(lock, fcntl.LOCK_EX)                     # wait for a running update: leaving at once would restart this unit in a loop
     except OSError:
-        return 0                                             # another run is in progress and will see the new file
+        return 0
     try:
         with open(STATE) as f:
             S.update(json.load(f))
@@ -543,6 +553,8 @@ def _terminated(*_a):
 def main(argv):
     import signal
     signal.signal(signal.SIGTERM, _terminated)
+    signal.signal(signal.SIGINT, _terminated)     # Ctrl-C rolls back too
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)  # a dropped SSH session must not leave a half-installed tree
     if argv[:1] == ["cli"]:
         return cli(argv[1:])
     if argv[:1] == ["digest"] and len(argv) == 2:          # used by the release tool

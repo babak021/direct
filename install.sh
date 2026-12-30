@@ -35,10 +35,10 @@ if [ -n "$TOKEN" ]; then export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHe
 TAG=$(git "${auth[@]}" ls-remote --tags --refs "$REPO" 'refs/tags/v*' | sed 's#.*refs/tags/##' | grep -E '^v[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$' | sort -V | tail -n1 || true)
 [ -n "$TAG" ] || { echo "No signed release (vX.Y.Z) found in $REPO" >&2; exit 1; }
 if [ -d "$DIR/.git" ]; then
-  git -C "$DIR" "${auth[@]}" fetch -q --depth 1 --no-tags origin "+refs/tags/$TAG:refs/tags/$TAG" && git -C "$DIR" reset --hard -q "refs/tags/$TAG^{commit}"
+  git -C "$DIR" "${auth[@]}" fetch -q --depth 1 --no-tags origin "+refs/tags/$TAG:refs/tags/$TAG"
 else
   [ ! -e "$DIR" ] || [ -z "$(ls -A "$DIR" 2>/dev/null)" ] || { echo "$DIR exists and is not empty" >&2; exit 1; }
-  git "${auth[@]}" -c advice.detachedHead=false clone -q --depth 1 --branch "$TAG" "$REPO" "$DIR"
+  git "${auth[@]}" -c advice.detachedHead=false clone -q --no-checkout --depth 1 --branch "$TAG" "$REPO" "$DIR"
 fi
 git -C "$DIR" remote set-url origin "$REPO"            # never keep the token in .git/config
 SIG=$(mktemp); trap 'rm -f "$SIG"' EXIT; printf '%s\n' "$SIGNER" >"$SIG"
@@ -64,5 +64,6 @@ print(h.hexdigest())
 PY
 )
 [ -n "$WANT" ] && [ "$WANT" = "$HAVE" ] || fail "sha256 checksum"
+git -C "$DIR" reset --hard -q "refs/tags/$TAG^{commit}"   # only now: nothing unverified ever reaches the live folder
 echo "verified release $TAG"
 exec bash "$DIR/deploy/install.sh" "${pass[@]}"

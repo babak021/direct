@@ -43,7 +43,8 @@ services:
     env_file: .env
     # uploads up to 300 MB are spooled to disk: /tmp is a real volume here, not RAM
     tmpfs: []
-    command: sh -c "python manage.py migrate --noinput && python manage.py createcachetable && python manage.py collectstatic --noinput -v0 && gunicorn direct.wsgi -b 0.0.0.0:8000 -w 3 --timeout 180 --max-requests 2000 --worker-tmp-dir /tmp --access-logfile - --access-logformat '%(h)s %(t)s \"%(m)s %(U)s\" %(s)s %(b)s %(L)s'"
+    # leftovers of uploads cut off by a crash go first (the worker has another /tmp)
+    command: sh -c "find /tmp -maxdepth 1 -type f -name 'tmp*' -mmin +360 -delete; python manage.py migrate --noinput && python manage.py createcachetable && python manage.py collectstatic --noinput -v0 && exec gunicorn direct.wsgi -b 0.0.0.0:8000 -w 3 --timeout 180 --max-requests 2000 --worker-tmp-dir /tmp --access-logfile - --access-logformat '%(h)s %(t)s \"%(m)s %(U)s\" %(s)s %(b)s %(L)s'"
     volumes: ["static:/srv/static", "media:/srv/media", "webtmp:/tmp", "./.update/ipc:/srv/update"]
     networks: [dbnet, front]
     mem_limit: 768m
@@ -64,7 +65,8 @@ services:
     build: .
     extra_hosts: ["host.docker.internal:host-gateway"]   # Studio/analytics model on the host (e.g. 9router)
     env_file: .env
-    command: sh -c "sleep 10 && python manage.py runworker"
+    command: sh -c "until python manage.py migrate --check >/dev/null 2>&1; do sleep 2; done; exec python manage.py runworker"   # never new code on the old schema
+    stop_grace_period: 60s   # finish the message being sent
     volumes: ["media:/srv/media"]
     networks: [dbnet, front]
     mem_limit: 512m

@@ -103,7 +103,7 @@ _make_backup() {
   if [ -n "$pub" ]; then   # AES-256-GCM to the owner's public key: this server cannot read its own backups
     (umask 077; tar czf - -C "$stage" . | bkc enc "$pub" >"$out.part") && mv "$out.part" "$out" || { rm -f "$out.part"; return 1; }
   else
-    warn bk_plain; (umask 077; tar czf "$out" -C "$stage" .)
+    warn bk_plain; (umask 077; tar czf "$out.part" -C "$stage" .) && mv "$out.part" "$out" || { rm -f "$out.part"; return 1; }
   fi
   chmod 600 "$out"
 }
@@ -138,7 +138,8 @@ cmd_restore() {
   img=$(dc images db -q 2>/dev/null | head -n1); img=${img:-postgres:16-alpine}
   say bk_run >/dev/null
   local safety; safety="$BK_DIR/pre-restore-$(date +%Y%m%d-%H%M%S).tgz"; [ -n "$(envv BACKUP_PUBKEY)" ] && safety=$safety.enc; mkdir -p "$BK_DIR"; chmod 700 "$BK_DIR"
-  make_backup "$safety" && dim bk_done "$safety" "$(du -h "$safety" | cut -f1)" || true
+  make_backup "$safety" || die bk_fail "safety copy; nothing was changed"
+  dim bk_done "$safety" "$(du -h "$safety" | cut -f1)"
   dc stop web worker wa >/dev/null
   dc up -d db >/dev/null
   for _ in $(seq 1 30); do dc exec -T db pg_isready -U direct >/dev/null 2>&1 && break; sleep 2; done

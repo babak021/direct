@@ -11,6 +11,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
+from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponse, JsonResponse
 from django.views.decorators.cache import never_cache
@@ -20,6 +21,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 from automation import engine, flow as flowmod, voice
 from automation.models import Contact, Outbound, Rule
+from jobs.models import enqueue
 from jobs.worker import Retry
 from channels_ import telegram, whatsapp, zernio
 from channels_.models import LIMITS, Account
@@ -272,8 +274,6 @@ class RuleForm(forms.ModelForm):
         if commit:
             r.save()
             new = r.voice_stem()
-            if self._old_voice and self._old_voice != new:
-                voice.remove(os.path.join(settings.MEDIA_ROOT, self._old_voice))
             if new and new != self._old_voice:
                 try:
                     r.voice_s = voice.convert(r.voice.path, os.path.join(settings.MEDIA_ROOT, new))
@@ -286,6 +286,8 @@ class RuleForm(forms.ModelForm):
             elif not new:
                 r.voice_s = 0
                 r.save(update_fields=["voice_s"])
+            if self._old_voice and self._old_voice != new:   # only after the new one works
+                voice.remove(os.path.join(settings.MEDIA_ROOT, self._old_voice))
         return r
 
 
@@ -330,7 +332,7 @@ def rule_posts_data(request, account_id):
     try:
         rows = zernio.content(acc.external_id)
     except Exception as e:
-        return JsonResponse({"error": _perr(e), "rows": []})
+        return JsonResponse({"error": _perr(e), "rows": [], "retry": min(e.seconds, 60) if isinstance(e, Retry) else 0})
     bound = {}
     for r in Rule.objects.filter(Rule.having(["comment", "live"]), account=acc).exclude(media_id=""):
         bound.setdefault(r.media_id, []).append({"id": r.pk, "name": r.name, "active": r.active, "hits": r.hits, "until": r.resume_at.isoformat() if r.resume_at else ""})
@@ -388,8 +390,11 @@ def rule_edit(request, pk=None):
             init["account"] = to_int(request.GET.get("account"))
     f = RuleForm(request.POST or None, request.FILES or None, instance=r, initial=init)
     if request.method == "POST" and f.is_valid():
+        if not r and _twice(request, "rule"):
+            return redirect("rules")
         try:
-            f.save()
+            with transaction.atomic():   # a refused voice must not leave a half-saved live campaign
+                f.save()
         except ValidationError as e:
             f.add_error("voice", e)
         else:
@@ -482,11 +487,9 @@ def queue(request):
 def queue_op(request, pk, op):
     o = get_object_or_404(Outbound, pk=pk)
     if op == "now":
-        o.due_at, o.status = timezone.now(), "pending"
-        o.save(update_fields=["due_at", "status"])
+        Outbound.objects.filter(pk=pk, status__in=["pending", "held"]).update(due_at=timezone.now(), status="pending")   # never a message already sent
     elif op == "cancel":
-        o.status = "cancelled"
-        o.save(update_fields=["status"])
+        Outbound.objects.filter(pk=pk, status__in=["pending", "held"]).update(status="cancelled")
     elif op == "edit" and request.POST.get("text", "").strip():
         o.text = request.POST["text"].strip()
         o.save(update_fields=["text"])
@@ -564,11 +567,20 @@ def accounts(request):
                                              "wa": whatsapp.status()})
 
 
+def _twice(request, what):
+    """True when this user sent exactly the same form a moment ago (double click, Enter held down, slow network)."""
+    import hashlib
+    d = sorted((k, v) for k, v in request.POST.lists() if k != "csrfmiddlewaretoken")
+    return not cache.add(f"twice:{request.user.pk}:{what}:{hashlib.sha256(repr(d).encode()).hexdigest()}", 1, 10)
+
+
 def _perr(e, n=200):
     """Provider error for the user: logged in full, shown without the provider's name (it must never be visible) or ids."""
     import logging
     import re as _re
     logging.getLogger(__name__).warning("provider error: %s", redact(e))
+    if isinstance(e, Retry):   # its text is only a number of seconds
+        return "سرویس اینستاگرام موقتاً پاسخ نمی‌دهد؛ چند لحظه بعد دوباره تلاش کنید"
     return _re.sub(r"(?i)zernio|late\.dev|api\.[a-z.]+", "سرویس", redact(e))[:n] or "خطا در ارتباط با اینستاگرام"
 
 
@@ -619,7 +631,7 @@ def connect_callback(request, token=""):
         return _connect_page(request, False, "این اکانت در پروفایل شما پیدا نشد", status=403)
     user = info.get("username") or g.get("username", "")
     pic = info.get("profilePicture") or g.get("profilePicture") or ""
-    pic = pic[:500] if pic.startswith("https://") else ""
+    pic = pic if pic.startswith("https://") and len(pic) <= 2000 else ""   # never cut: a cut signed address answers 403
     try:  # the picture is decoration: a URL the validator dislikes must never block the connection
         URLValidator()(pic)
     except ValidationError:
@@ -687,8 +699,11 @@ def account_remove(request, pk):
             whatsapp.logout()
         elif acc.kind == "ig":
             zernio.disconnect(acc.external_id)
-    except Exception:
-        pass
+    except Retry:   # removing only our copy would leave the page connected at the provider
+        messages.error(request, "سرویس اتصال پاسخ نداد و اکانت جدا نشد؛ چند لحظه بعد دوباره تلاش کنید")
+        return redirect("/settings/?tab=connect")
+    except Exception as e:
+        _perr(e)
     acc.delete()
     messages.success(request, "اکانت جدا شد")
     return redirect("/settings/?tab=connect")
@@ -827,6 +842,13 @@ def _zbody(sp):
             "scheduledFor": sp.due_at.isoformat(), "timezone": settings.TIME_ZONE}
 
 
+def submit_post(sp):
+    from automation.handlers import _idem
+    r = zernio.create_post("post-" + _idem(sp), **_zbody(sp))
+    sp.zernio_post_id = (r.get("data") or r.get("post") or r).get("id", "")
+    sp.save(update_fields=["zernio_post_id"])
+
+
 KINDS = {"post": ("post", "post"), "carousel": ("post", "carousel"), "reel": ("post", "reel"), "story": ("story", "story"), "trial": ("trial", "reel")}
 
 
@@ -856,6 +878,9 @@ def post_new(request):
             try:
                 paths = _save_media(request.FILES.getlist("media"), t)
                 _check_files(t, paths)
+            except OSError:   # disk full: nothing was stored, so the same form may be sent again
+                cache.delete(f"post-nonce:{nonce}")
+                raise
             except ValidationError as e:
                 for p in paths:
                     try:
@@ -882,11 +907,11 @@ def post_new(request):
                                                   trial=(tab == "trial"), graduation=f.cleaned_data["graduation"] if tab == "trial" else "")
                 sp.accounts.set(f.cleaned_data["accounts"])
                 try:
-                    body = _zbody(sp)
-                    r = zernio.create_post(f"post:{sp.id}", **body)
-                    sp.zernio_post_id = (r.get("data") or r.get("post") or r).get("id", "")
-                    sp.save(update_fields=["zernio_post_id"])
+                    submit_post(sp)
                     messages.success(request, "زمان‌بندی شد")
+                except Retry as e:   # same idempotency key: a repeat can never publish twice
+                    enqueue("post_submit", {"id": sp.pk}, run_at=timezone.now() + timedelta(seconds=min(e.seconds, 600)))
+                    messages.success(request, "زمان‌بندی شد؛ ثبت در اینستاگرام چند لحظه بعد خودکار انجام می‌شود")
                 except Exception as e:
                     service.finish(sp, "failed", _perr(e, 500))
                     messages.error(request, "ارسال به اینستاگرام ناموفق بود؛ جزئیات در فهرست زمان‌بندی")
@@ -1123,8 +1148,11 @@ def post_delete(request, pk):
     if sp.zernio_post_id and sp.status == "scheduled":
         try:
             zernio.delete_post(sp.zernio_post_id)
-        except Exception:
-            pass
+        except Exception as e:
+            if getattr(e, "status", 0) != 404:   # still scheduled at Instagram: deleting our row would publish it silently
+                _perr(e)
+                messages.error(request, "لغو نشد و پست هنوز زمان‌بندی است؛ چند لحظه بعد دوباره تلاش کنید")
+                return back(request, "posts")
     service.remove_files(sp)
     sp.delete()
     return back(request, "posts")
@@ -1221,6 +1249,8 @@ def _tpl_page(request, kind, pk=None):
         if not acc and not r:
             messages.error(request, f"اول {CHAN_FA[kind]} را در تنظیمات ← اتصال‌ها وصل کنید")
         elif f.is_valid():
+            if not r and _twice(request, "tpl"):
+                return redirect(f"{base}?tab=reply")
             d = f.cleaned_data
             r = r or Rule(account=acc)
             r.name, r.trigger, r.keywords = d["name"], d["trigger"], _lines(d["keywords_t"]) if d["trigger"] == "dm" else []
@@ -1437,7 +1467,7 @@ def settings_page(request):
                 SecurityEvent.log("admin_add", request, detail=u)
                 messages.success(request, "ادمین اضافه شد")
         elif act == "admin_del":
-            if User.objects.count() > 1 and str(request.user.pk) != request.POST.get("pk"):
+            if User.objects.count() > 1 and to_int(request.POST.get("pk")) != request.user.pk:
                 gone = User.objects.filter(pk=to_int(request.POST.get("pk"))).first()
                 if gone:
                     SecurityEvent.log("admin_del", request, detail=gone.username)
@@ -1480,9 +1510,9 @@ def settings_page(request):
 @require_POST
 def notices_read(request):
     from core.models import Notice
-    upto = to_int(request.POST.get("upto"))   # the bell sends the newest id it showed: a notice that arrived since then stays
+    ids = request.POST.get("ids")   # the bell sends exactly what it showed: older or newer ones nobody saw stay
     q = Notice.objects.filter(read=False)
-    (q.filter(pk__lte=upto) if upto is not None else q).update(read=True)
-    if upto is not None:
+    (q.filter(pk__in=[i for i in map(to_int, ids.split(",")[:100]) if i]) if ids is not None else q).update(read=True)
+    if ids is not None:
         return HttpResponse(status=204)
     return back(request, "dashboard")

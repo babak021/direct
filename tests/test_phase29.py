@@ -75,7 +75,7 @@ class DuplicatePublish(TestCase):
         n1, n2 = (re.search(r'name="nonce" value="([^"]+)"', h).group(1) for h in (h1, h2))
         self.assertNotEqual(n1, n2)
         src = open(os.path.join(HERE, "core", "views.py")).read()
-        self.assertIn('zernio.create_post(f"post:{sp.id}"', src)          # Zernio dedupes retries of the same post id
+        self.assertIn('zernio.create_post("post-" + _idem(sp)', src)          # Zernio dedupes retries of the same post id
 
 
 class SecurityEvents(TestCase):

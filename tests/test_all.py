@@ -226,6 +226,7 @@ class Sections(TestCase):
         Inbound.objects.create(contact=c, text="قیمت؟", external_id="x1")
         with mock.patch("automation.ai.reply", return_value="۱۰۰ تومان") as m:
             think({"contact": c.id})
+            run_once(["ai"])
         m.assert_called_once()
         self.assertEqual(Outbound.objects.get(contact=c).text, "۱۰۰ تومان")
         Rule.objects.create(account=tg, name="r", keywords=["قیمت"], messages=["لیست"])
