@@ -6,7 +6,7 @@
 # verifies its SSH signature and SHA-256 tree checksum, then starts the real installer (deploy/install.sh).
 set -Eeuo pipefail
 REPO=https://github.com/babak021/direct
-SIGNER='release@direct-panel namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGj+/3JFd//MddBqziqB16OoO1eEEP78ngFrfYqcuDN1'
+SIGNER='release@direct-panel namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG1uCbbV9WX3BEKdecV9/t73upgjJIv0PsOEObmQbDbt'
 if [ "$(id -u)" != 0 ]; then
   # re-run as root with the ORIGINAL arguments. `bash <(curl …)` gives $0=/dev/fd/N, which sudo cannot reopen: fetch a copy first.
   command -v sudo >/dev/null || { echo "Run as root / با root اجرا کنید:  su -  then run the same command again" >&2; exit 1; }

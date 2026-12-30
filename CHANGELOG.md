@@ -4,6 +4,10 @@ All notable changes to Direct Panel. Versions follow [Semantic Versioning](https
 Only signed tags `vX.Y.Z` are releases; installs and the in-panel updater never install anything else.
 
 ## [Unreleased]
+
+## [5.11.0] - 2026-12-30
+**One manual step for panels installed before this version:** releases are signed with a new key, so the Update button of an older panel refuses them. Run the install command from the README once, as root, with `--dir <folder of your panel>`; settings and data are kept. Later updates work from the panel again.
+
 ### Fixed
 - Installer: the AI model you enter now serves every AI feature (WhatsApp/Telegram replies too, not only analytics) and is tested on the spot. New command `direct-panel keys` asks for the service keys again after installation.
 - Full review: a slow model or a throttled provider no longer delays receiving and sending messages; a restart cannot duplicate or lose messages; a campaign that was not delivered can be asked for again; a post that could not be cancelled stays in the list; busy-provider errors are readable and the posts page retries by itself; image previews and the page picture show again; updates accept the shipped compose file and check every service.
