@@ -86,14 +86,17 @@ def disconnect(account_id):
     return call("DELETE", f"/accounts/{account_id}")
 
 
+def _buttons(xs):
+    return [{"type": "url", "title": x["title"], "url": x["url"]} if x.get("url")
+            else {"type": "postback", "title": x["title"], "payload": x.get("payload", x["title"])} for x in xs][:3]
+
+
 def send_dm(account_id, conversation_id, text, buttons=None, attachment=None, tag=None, idem=None):
     b = {"accountId": account_id, "conversationId": conversation_id}
     if text:
         b["message"] = text
     if buttons:
-        b["buttons"] = [{"type": "url", "title": x["title"], "url": x["url"]} if x.get("url")
-                        else {"type": "postback", "title": x["title"], "payload": x.get("payload", x["title"])}
-                        for x in buttons][:3]
+        b["buttons"] = _buttons(buttons)
     if attachment:
         b["attachmentUrl"] = attachment
     if tag:
@@ -101,8 +104,9 @@ def send_dm(account_id, conversation_id, text, buttons=None, attachment=None, ta
     return call("POST", "/messages", json=b, idem=idem)
 
 
-def private_reply(comment_id, text, idem):
-    return call("POST", f"/comments/{comment_id}/private-replies", json={"text": text}, idem=idem)
+def private_reply(comment_id, text, idem, buttons=None):
+    body = {"text": text, **({"buttons": _buttons(buttons)} if buttons else {})}
+    return call("POST", f"/comments/{comment_id}/private-replies", json=body, idem=idem)
 
 
 def public_reply(comment_id, text, idem):

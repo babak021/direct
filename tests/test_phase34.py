@@ -77,33 +77,60 @@ class ZernioV2Signature(TestCase):
 
 class CommentCampaign(TestCase):
     """Real v2 payload shape: the account id is only in data.account.id."""
-    def test_comment_is_answered_and_links_follow_the_first_message(self):
-        from automation.handlers import on_event, think
-        from automation.models import Inbound, Outbound, Rule
+    CID = "acc1:p1:c1"
+
+    def run_comment(self, follower, buttons):
+        from automation.handlers import on_event
+        from automation.models import Outbound, Rule
+        self.acc = Account.objects.create(kind="ig", external_id="acc1", username="shop", active=True)
+        Rule.objects.create(name="r", account=self.acc, trigger="comment", keywords=["آرایشگر"], media_id="p1", messages=["سلام"],
+                            public_replies=["دایرکت"], buttons=buttons, active=True)
+        with mock.patch("channels_.zernio.is_follower", return_value=follower):
+            on_event({"src": "zernio", "ev": {"id": "e1", "type": "comment.received", "data": {
+                "account": {"id": "acc1"}, "post": {"id": None, "platformPostId": "p1"},
+                "object": {"id": self.CID, "message": "آرایشگر", "from": {"id": "u1", "username": "x", "isOwner": False}}}}})
+            self.think_all()
+        self.assertEqual(Outbound.objects.get(action="public_reply").comment_id, self.CID)
+        return Outbound.objects.get(action="private_reply")
+
+    def think_all(self):
+        from automation.handlers import think
         from jobs.models import Job
-        acc = Account.objects.create(kind="ig", external_id="acc1", username="shop", active=True)
-        Rule.objects.create(name="r", account=acc, trigger="comment", keywords=["آرایشگر"], media_id="p1", messages=["سلام"],
-                            public_replies=["دایرکت"], buttons=[{"title": "فرم", "url": "https://example.com"}], active=True)
-        cid = "acc1:p1:c1"
+        for j in Job.objects.filter(kind="think", status="queued"):
+            think(j.payload)
+            j.delete()
 
-        def think_all():
-            for j in Job.objects.filter(kind="think", status="queued"):
-                think(j.payload)
-                j.delete()
+    def dms_after_writing_back(self, n):
+        from automation.handlers import on_event
+        from automation.models import Outbound
+        on_event({"src": "zernio", "ev": {"id": f"m{n}", "type": "message.received", "data": {"account": {"id": "acc1"}, "object": {
+            "id": f"m{n}", "accountId": "acc1", "conversationId": "v1", "senderId": "u1", "message": "لینک", "direction": "incoming"}}}})
+        self.think_all()
+        return list(Outbound.objects.filter(action="dm"))
 
-        on_event({"src": "zernio", "ev": {"id": "e1", "type": "comment.received", "data": {
-            "account": {"id": "acc1"}, "post": {"id": None, "platformPostId": "p1"},
-            "object": {"id": cid, "message": "ارایشگر آرایشگر", "from": {"id": "u1", "username": "x", "isOwner": False}}}}})
-        self.assertEqual(Inbound.objects.get().comment_id, cid)
-        think_all()
-        self.assertEqual(sorted(Outbound.objects.values_list("action", "comment_id")), [("private_reply", cid), ("public_reply", cid)])
+    URL = [{"title": "فرم", "url": "https://example.com"}]
 
-        def dm(n):
-            on_event({"src": "zernio", "ev": {"id": f"m{n}", "type": "message.received", "data": {"account": {"id": "acc1"}, "object": {
-                "id": f"m{n}", "accountId": "acc1", "conversationId": "v1", "senderId": "u1", "message": "لینک", "direction": "incoming"}}}})
-            think_all()
-        dm(1)
-        out = Outbound.objects.get(action="dm")
-        self.assertEqual(out.extra["buttons"][0]["url"], "https://example.com")
-        dm(2)
-        self.assertEqual(Outbound.objects.filter(action="dm").count(), 1)
+    def test_follower_gets_text_and_buttons_in_one_message(self):
+        from automation.handlers import _send
+        o = self.run_comment(True, self.URL)
+        self.assertEqual((o.text, o.extra["buttons"]), ("سلام", self.URL))
+        with mock.patch("channels_.zernio.call") as call:
+            _send(o)
+        self.assertEqual(call.call_args.kwargs["json"], {"text": "سلام", "buttons": [{"type": "url", **self.URL[0]}]})
+        self.assertEqual(self.dms_after_writing_back(1), [])
+
+    def test_others_get_the_links_as_text_in_the_same_message(self):
+        for state in (False, None):
+            with self.subTest(state=state):
+                Account.objects.all().delete()
+                from automation.models import Outbound
+                Outbound.objects.all().delete()
+                o = self.run_comment(state, self.URL)
+                self.assertIn("فرم: https://example.com", o.text)
+                self.assertFalse(o.extra.get("buttons"))
+
+    def test_multi_step_buttons_follow_the_first_message_once(self):
+        o = self.run_comment(False, [{"title": "قیمت", "payload": "قیمت"}])
+        self.assertIn("یک پیام بده", o.text)
+        self.assertEqual(self.dms_after_writing_back(1)[0].extra["buttons"][0]["title"], "قیمت")
+        self.assertEqual(len(self.dms_after_writing_back(2)), 1)

@@ -295,11 +295,14 @@ def think(p):
         msg = engine.render(engine.variant(rule.messages), c)
         items = []
         if kind in ("comment", "live") and c.account.kind == "ig":
-            if msg:  # private reply must be plain text (non-follower rule)
-                tail = "\nبرای دریافت لینک‌ها یک پیام بده" if rule.buttons else ""
-                items.append({"action": "private_reply", "text": msg + tail, "comment_id": comment_id})
+            if msg:
+                text, extra, owed = _comment_dm(rule, c, msg)
+                items.append({"action": "private_reply", "text": text, "comment_id": comment_id, "extra": extra})
                 if rule.buttons:
-                    c.state.update(flow_rule=rule.id, flow_btns=[b["title"] for b in rule.buttons], links_rule=rule.id)
+                    c.state.update(flow_rule=rule.id, flow_btns=[b["title"] for b in rule.buttons])
+                    c.state.pop("links_rule", None)
+                    if owed:
+                        c.state["links_rule"] = rule.id
                     c.save(update_fields=["state"])
             pub = engine.variant(rule.public_replies)
             if pub:
@@ -322,6 +325,19 @@ def think(p):
         if items:
             _queue(c, items, b, kind, rule.instant, run)
             Rule.objects.filter(pk=rule.pk).update(hits=F("hits") + 1)
+
+
+def _comment_dm(rule, c, msg):
+    """(text, extra, buttons still owed). One message whenever Instagram allows it: buttons for a known follower, else the
+    links as text. Buttons to a non-follower are refused AND burn the comment's only private reply."""
+    if not rule.buttons:
+        return msg, {}, False
+    if len(msg) <= 640 and _follow_state(c) is True:
+        return msg, {"buttons": rule.buttons}, False
+    text = msg + "\n\n" + "\n".join(f"{x['title']}: {x['url']}" for x in rule.buttons if x.get("url"))
+    if all(x.get("url") for x in rule.buttons) and len(text) <= 1000:
+        return text, {}, False
+    return msg + "\nبرای دریافت لینک‌ها یک پیام بده", {}, True
 
 
 def _follow_state(c):
@@ -413,7 +429,7 @@ def _send(o):
     if acc.kind == "ig":
         idem = _idem(o)
         if o.action == "private_reply":
-            zernio.private_reply(o.comment_id, o.text, idem)
+            zernio.private_reply(o.comment_id, o.text, idem, x.get("buttons"))
         elif o.action == "public_reply":
             zernio.public_reply(o.comment_id, o.text, idem)
         else:
