@@ -12,7 +12,7 @@ from core.models import Behavior, Setting
 from core.redact import redact
 from jobs.models import Job, enqueue
 from jobs.worker import Retry, handler
-from . import ai, engine, flow as flowmod, gate, humanize
+from . import ai, backlog, engine, flow as flowmod, gate, humanize
 from .models import Contact, Inbound, Outbound, Rule, Run
 
 def _idem(o):
@@ -184,6 +184,8 @@ def _queue(c, items, b, kind, instant, run=None, deadline=None):
                          comment=kind in ("comment", "live"))
     for r in rows:
         r.run = run
+        if kind.startswith("story"):   # one campaign can serve several inbox tabs
+            r.extra = {**(r.extra or {}), "tab": "story"}
     Outbound.objects.bulk_create(rows)
 
 
@@ -488,6 +490,7 @@ def pace(_p):
             status="pending", typed=False, typing_at__lte=now, due_at__gt=now)[:3]:   # cosmetic: never let it delay real sends
         _typing(o)
         Outbound.objects.filter(pk=o.pk).update(typed=True)
+    backlog.release(b, now, ZERNIO_DAILY_MAX)
     # one send per account per tick
     day_start = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
     for acc in Account.objects.filter(active=True):

@@ -16,8 +16,9 @@
 <div class="mc-grid">
 <div class="flow" id="flow">
   <section class="node trig">
-    <header><i class="ico">⚡</i><b>وقتی…</b><span class="seg" role="radiogroup" aria-label="نوع کمپین">{% for v, l in f.ctype.field.choices %}<label><input type="radio" name="ctype" value="{{ v }}" {% if f.ctype.value == v or not f.ctype.value and v == tab %}checked{% endif %}><span>{{ l }}</span></label>{% endfor %}</span></header>
+    <header><i class="ico">⚡</i><b>وقتی…</b><span class="seg" role="group" aria-label="نوع کمپین (چند انتخابی)">{% for v, l in f.ctype.field.choices %}<label><input type="checkbox" name="ctype" value="{{ v }}" {% if v in f.ctype.value %}checked{% endif %}><span>{{ l }}</span></label>{% endfor %}</span></header>
     <div class="body">
+      <p class="help" style="margin:0 0 10px">پست، استوری و دایرکت را می‌توانید با هم انتخاب کنید؛ هر نفر متن کمپین را فقط یک بار می‌گیرد</p>
       <div class="cols1"><div class="field"><label for="{{ f.account.id_for_label }}">{{ f.account.label }}</label><div class="accrow">{{ f.account }}<button type="button" class="btn sm" id="pickLoad">بارگذاری پست‌ها</button></div>{% for e in f.account.errors %}<span class="err">{{ e }}</span>{% endfor %}</div><div hidden>{{ f.trigger }}</div></div>
       <div class="field" id="picker"><label for="{{ f.media_id.id_for_label }}">{{ f.media_id.label }}</label>
         <div class="pick"><select id="pickSel" aria-label="انتخاب از لیست"><option value="">همهٔ پست‌ها</option></select></div>
@@ -101,7 +102,8 @@
   var tr=F.querySelector('[name=trigger]'),acc=F.querySelector('[name=account]');
   function q(n){return F.querySelector('[name='+n+']')}
   if(!{{ r.pk|default:0 }})F.reset();  /* new campaign: start from the server's blank values, never from browser-restored fields */
-  function ctype(){return F.querySelector('[name=ctype]:checked').value}
+  function has(k){return !!F.querySelector('[name=ctype][value='+k+']:checked')}
+  function ctype(){var x=F.querySelector('[name=ctype]:checked');return x?x.value:'post'}  /* first selected: decides the preview */
   function fa(s){return String(s).replace(/\d/g,function(d){return '۰۱۲۳۴۵۶۷۸۹'[d]})}
   function h(t,a,k){var e=document.createElement(t);for(var i in a||{}){if(i==='class')e.className=a[i];else if(i==='text')e.textContent=a[i];else e.setAttribute(i,a[i])}(k||[]).forEach(function(c){if(c)e.appendChild(c)});return e}
 
@@ -213,6 +215,8 @@
     document.getElementById('formErr').hidden=true;
     if(!q('name').value.trim()){e.preventDefault();return fail('نام کمپین را بنویسید',q('name'))}
     if(!q('account').value){e.preventDefault();return fail('اکانت را انتخاب کنید',q('account'))}
+    if(!F.querySelector('[name=ctype]:checked')){e.preventDefault();return fail('حداقل یکی از پست، استوری یا دایرکت را انتخاب کنید')}
+    if(has('direct')&&(has('post')||has('story'))&&!q('keywords_t').value.trim()){e.preventDefault();return fail('کلمه کلیدی را بنویسید، وگرنه به هر دایرکتی جواب داده می‌شود',q('keywords_t'))}
     if(!M.messages.some(function(x){return x.trim()})){e.preventDefault();return fail('متن دایرکت را بنویسید',document.querySelector('#rootBody textarea'))}
     var titles={},flow=[],dup=null;
     function key(t){return ttl(t).toLowerCase().replace(/[۰-۹]/g,function(c){return '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)}).replace(/[\u200c\u200f]/g,'')}
@@ -308,7 +312,7 @@
     [].forEach.call(tr.options,function(o){var ok=T[c].indexOf(o.value)>-1;o.hidden=!ok;o.disabled=!ok});
     if(T[c].indexOf(tr.value)<0)tr.value=T[c][0];
     var isc=(tr.value==='comment'||tr.value==='live');
-    document.getElementById('picker').hidden=!(c==='post');document.getElementById('pickLoad').hidden=!(c==='post');q('media_id').disabled=(c!=='post');
+    document.getElementById('picker').hidden=!has('post');document.getElementById('pickLoad').hidden=!has('post');q('media_id').disabled=!has('post');
     document.getElementById('pubNode').hidden=!isc;document.getElementById('pubConn').hidden=!isc;
     document.getElementById('kwBox').hidden=(tr.value==='default'||tr.value==='welcome');
     [].forEach.call(acc.options,function(o){if(!o.value)return;o.hidden=(c!=='direct'&&IG.indexOf(+o.value)<0)});

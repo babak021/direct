@@ -113,7 +113,8 @@ def ctype_of(trigger):
 
 
 class RuleForm(forms.ModelForm):
-    ctype = forms.ChoiceField(label="نوع کمپین", choices=[(k, v[0]) for k, v in CTYPES.items()], widget=forms.RadioSelect, initial="direct")
+    ctype = forms.MultipleChoiceField(label="نوع کمپین", choices=[(k, v[0]) for k, v in CTYPES.items()], widget=forms.CheckboxSelectMultiple,
+                                      error_messages={"required": "حداقل یکی از پست، استوری یا دایرکت را انتخاب کنید"})
     keywords_t = forms.CharField(label="کلمات کلیدی (هر خط یکی)", required=False, widget=forms.Textarea(attrs={"rows": 3}))
     reminder_t = forms.CharField(required=False, widget=forms.HiddenInput)
     messages_t = forms.CharField(label="متن دایرکت", widget=forms.Textarea(attrs={"rows": 6}), error_messages={"required": "متن دایرکت را بنویسید"})
@@ -143,7 +144,8 @@ class RuleForm(forms.ModelForm):
         self._old_voice = self.instance.voice_stem() if self.instance.pk else ""
         r = self.instance
         if r.pk:
-            self.fields["ctype"].initial = ctype_of(r.trigger)
+            self.fields["ctype"].initial = [k for k in CTYPES if k in map(ctype_of, r.triggers())]
+            self._old_triggers = r.triggers()
             self.fields["keywords_t"].initial = "\n".join(r.keywords)
             self.fields["reminder_t"].initial = "\n===\n".join(r.reminders)
             self.fields["messages_t"].initial = "\n===\n".join(r.messages)
@@ -237,13 +239,16 @@ class RuleForm(forms.ModelForm):
 
     def clean(self):
         d = super().clean()
-        if d.get("ctype") and d.get("trigger") and d["trigger"] not in CTYPES[d["ctype"]][1]:
+        ct = d.get("ctype") or []
+        if ct and d.get("trigger") and ctype_of(d["trigger"]) not in ct:
             self.add_error("trigger", "این نوع پیام با نوع کمپین جور نیست")
-        if d.get("ctype") == "post" and d.get("account") and d["account"].kind != "ig":
+        if len(ct) > 1 and "direct" in ct and not _lines(d.get("keywords_t")):
+            self.add_error("keywords_t", "برای کمپینی که دایرکت هم دارد کلمه کلیدی بنویسید، وگرنه به هر پیامی جواب می‌دهد")
+        if "post" in ct and d.get("account") and d["account"].kind != "ig":
             self.add_error("account", "کمپین پست فقط برای اینستاگرام است")
         if d.get("require_follow") and d.get("account") and d["account"].kind != "ig":
             self.add_error("require_follow", "شرط فالو فقط برای اینستاگرام است (تلگرام و واتس‌اپ رابطهٔ فالو ندارند)")
-        if d.get("ctype") == "story" and d.get("account") and d["account"].kind != "ig":
+        if "story" in ct and d.get("account") and d["account"].kind != "ig":
             self.add_error("account", "کمپین استوری فقط برای اینستاگرام است")
         btns = list(d.get("buttons_t") or []) + [b for s in (d.get("flow_t") or {}).values() for b in s["buttons"]]
         titles = {engine.norm(b["title"]) for b in btns if not b.get("url")}
@@ -259,7 +264,10 @@ class RuleForm(forms.ModelForm):
         r.reminders = d["reminder_t"]
         r.messages, r.public_replies, r.buttons, r.flow = d["messages_t"], d["public_t"], d["buttons_t"], d["flow_t"]
         r.follow_gate = {"ask": d["gate_ask_t"], "again": d["gate_again_t"], "profile": d["gate_profile"].strip(), "i_followed": d["gate_btn"].strip()} if r.require_follow else {}
-        if r.trigger not in ("comment", "live"):
+        old = getattr(self, "_old_triggers", [])
+        r.also = [t for k in CTYPES if k in d["ctype"] and k != ctype_of(r.trigger)
+                  for t in ([t for t in old if ctype_of(t) == k] or CTYPES[k][1][:1])]
+        if not {"comment", "live"} & set(r.triggers()):
             r.media_id = ""
         if commit:
             r.save()
@@ -288,8 +296,8 @@ def rules(request):
     t = request.GET.get("type")
     t = t if t in CTYPES else "post"
     ig = Rule.objects.filter(account__kind="ig")
-    counts = {k: ig.filter(trigger__in=v[1]).count() for k, v in CTYPES.items()}
-    rs = ig.select_related("account").filter(trigger__in=CTYPES[t][1])
+    counts = {k: ig.filter(Rule.having(v[1])).count() for k, v in CTYPES.items()}
+    rs = ig.select_related("account").filter(Rule.having(CTYPES[t][1]))
     return render(request, "rules.html", {"rules": rs, "saved": to_int(request.GET.get("saved"), 0), "has_accounts": Account.objects.exists(), "b": Behavior.load(),
                                           "tab": t, "tabs": [(k, v[0], counts[k]) for k, v in CTYPES.items()], "section": "campaigns"})
 
@@ -299,7 +307,7 @@ def rule_posts(request):
     accs = list(Account.objects.filter(kind="ig"))
     acc = next((a for a in accs if str(a.pk) == request.GET.get("account")), accs[0] if accs else None)
     by_media = {}
-    for r in Rule.objects.filter(trigger__in=["comment", "live"], account=acc) if acc else []:
+    for r in Rule.objects.filter(Rule.having(["comment", "live"]), account=acc) if acc else []:
         by_media.setdefault(r.media_id or "*", []).append(r)
     return render(request, "rule_posts.html", {"accs": accs, "acc": acc, "has_accounts": bool(accs), "section": "posts",
                                                "only": request.GET.get("only") == "campaign",
@@ -324,7 +332,7 @@ def rule_posts_data(request, account_id):
     except Exception as e:
         return JsonResponse({"error": _perr(e), "rows": []})
     bound = {}
-    for r in Rule.objects.filter(account=acc, trigger__in=["comment", "live"]).exclude(media_id=""):
+    for r in Rule.objects.filter(Rule.having(["comment", "live"]), account=acc).exclude(media_id=""):
         bound.setdefault(r.media_id, []).append({"id": r.pk, "name": r.name, "active": r.active, "hits": r.hits, "until": r.resume_at.isoformat() if r.resume_at else ""})
     have = {x["id"] for x in rows}
     from insights.models import PostStat
@@ -370,9 +378,12 @@ def rule_edit(request, pk=None):
     if r and r.account.kind in CHAN_KIND:
         return redirect(f"/{CHAN_KIND[r.account.kind]}/templates/{r.pk}/")
     t = request.GET.get("type")
-    init = {"ctype": t, "trigger": CTYPES[t][1][0]} if not r and t in CTYPES else {}
+    init = {"ctype": list(CTYPES), "trigger": "comment"} if not r else {}
     if not r and request.GET.get("media_id"):
-        init.update(media_id=request.GET["media_id"][:64], ctype="post", trigger="comment")
+        have = Rule.objects.filter(account_id=to_int(request.GET.get("account")), media_id=request.GET["media_id"][:64]).first()
+        if have:   # stale page or the Back button: open the post's campaign, never start a second one
+            return redirect("rule_edit", pk=have.pk)
+        init.update(media_id=request.GET["media_id"][:64])
         if to_int(request.GET.get("account")) is not None:
             init["account"] = to_int(request.GET.get("account"))
     f = RuleForm(request.POST or None, request.FILES or None, instance=r, initial=init)
@@ -1262,7 +1273,7 @@ def _channel(request, kind, tpl):
     tab = request.GET.get("tab", "reply")
     if request.method == "POST" and request.POST.get("save") == "mode":
         mode = "ai" if request.POST.get("mode") == "ai" else "template"
-        prompt = request.POST.get("prompt", "").replace("\x00", "").strip()[:4000]
+        prompt = request.POST.get("prompt", "").replace("\x00", "").strip()
         if mode == "ai" and not prompt:
             messages.error(request, "برای پاسخ هوش مصنوعی دستورالعمل را بنویسید")
             return redirect(f"{request.path}?tab=reply")

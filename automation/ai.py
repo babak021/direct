@@ -25,6 +25,6 @@ def history(contact, n=8):
 
 
 def reply(kind, text, contact=None):
-    system = (Setting.get(f"ai_{kind}_prompt") or DEFAULT_PROMPT)[:4000] + GUARD
+    system = (Setting.get(f"ai_{kind}_prompt") or DEFAULT_PROMPT) + GUARD   # never cut: the owner's full text always reaches the model
     ans = llm.chat(system, text[:2000], max_tokens=1200, timeout=60, history=history(contact))
     return ans[:1000]

@@ -30,14 +30,15 @@ def matches(rule, text):
 
 
 def pick(rules, trigger, text, media_id=""):
-    c = sorted((r for r in rules if r.active and r.trigger == trigger and (not r.media_id or r.media_id == media_id)),
+    c = sorted((r for r in rules if r.active and trigger in r.triggers()
+                and (not r.media_id or trigger not in ("comment", "live") or r.media_id == media_id)),
                key=lambda r: not r.media_id)
     hit = next((r for r in c if matches(r, text)), None)
     if hit or trigger not in ("dm", "welcome"):
         return hit
     if trigger == "welcome":
         return pick(rules, "dm", text, media_id)
-    return next((r for r in rules if r.active and r.trigger == "default"), None)
+    return next((r for r in rules if r.active and "default" in r.triggers()), None)
 
 
 def window_open(contact, at=None):

@@ -4,6 +4,11 @@ All notable changes to Direct Panel. Versions follow [Semantic Versioning](https
 Only signed tags `vX.Y.Z` are releases; installs and the in-panel updater never install anything else.
 
 ## [Unreleased]
+### Added
+- One campaign can answer post comments, story replies and direct messages together, with one text and once per person.
+- `manage.py fill_backlog <campaign>`: unanswered comments of a post are answered in the background, always after new people: a DM while Instagram allows it (7 days), then a public invitation to send the keyword.
+- WhatsApp / Telegram AI instructions have no length limit (they were silently cut at 4,000 characters).
+
 ### Fixed
 - Instagram: comments from v2 webhooks were silently dropped because the account id sits in `data.account.id`; comment campaigns never answered.
 - Comment campaigns with buttons: text and links now go out in ONE message (real buttons for followers; links as text for others, because Instagram refuses buttons to non-followers). Only multi-step buttons still wait for the first message, and they are really sent then.

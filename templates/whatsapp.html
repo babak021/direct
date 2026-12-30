@@ -12,7 +12,7 @@
   </div>
   <div class="aibox">
     {% if not ai_ready %}<p class="ix-note warn">مدل هوش مصنوعی سرور هنوز تنظیم نشده است؛ تا آن زمان فقط قالب‌ها پاسخ می‌دهند.</p>{% endif %}
-    <div class="field"><label for="prompt">دستورالعمل پاسخ‌گویی</label><textarea id="prompt" name="prompt" rows="8" maxlength="4000" placeholder="مثلاً: معرفی کسب‌وکار، محصولات و قیمت‌ها، ساعت کاری، لحن پاسخ و کارهایی که نباید بکند">{{ ai_prompt }}</textarea><span class="help">هوش مصنوعی سرور فقط با همین دستورالعمل جواب می‌دهد. قالب‌هایی که به پیام بخورند همیشه اول اجرا می‌شوند.</span></div>
+    <div class="field"><label for="prompt">دستورالعمل پاسخ‌گویی</label><textarea id="prompt" name="prompt" rows="16" placeholder="مثلاً: معرفی کسب‌وکار، محصولات و قیمت‌ها، ساعت کاری، لحن پاسخ و کارهایی که نباید بکند">{{ ai_prompt }}</textarea><span class="help">هوش مصنوعی سرور فقط با همین دستورالعمل جواب می‌دهد. قالب‌هایی که به پیام بخورند همیشه اول اجرا می‌شوند.</span></div>
   </div>
   <div class="actions"><button class="btn pr">ذخیره</button></div>
 </form>

@@ -66,6 +66,26 @@ def call(method, path, base=V2, idem=None, key=None, cosmetic=False, **kw):
     return body
 
 
+def pages(path, most=400, **params):
+    """Every row of a cursor-paged list, slowly: bulk reads must not use up the rate limit the live replies need."""
+    import time
+    for _ in range(most):
+        for left in range(8, -1, -1):
+            try:
+                r = call("GET", path, params=params)
+                break
+            except Retry as e:
+                if not left:
+                    raise
+                time.sleep(min(e.seconds, 120))
+        yield from r.get("data", [])
+        cur = (r.get("pagination") or {}).get("nextCursor")
+        if not cur:
+            return
+        params["cursor"] = cur
+        time.sleep(1)
+
+
 def accounts(key=None):
     return call("GET", "/accounts", key=key).get("data", [])
 

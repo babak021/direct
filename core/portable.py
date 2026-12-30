@@ -36,7 +36,7 @@ def _voice_b64(r):
 
 
 def export(rules):
-    items = [{"name": r.name, "account": {"kind": r.account.kind, "username": r.account.username}, "trigger": r.trigger, "keywords": r.keywords,
+    items = [{"name": r.name, "account": {"kind": r.account.kind, "username": r.account.username}, "trigger": r.trigger, "also": r.also, "keywords": r.keywords,
               "media_id": r.media_id, "public_replies": r.public_replies, "messages": r.messages, "attachment_url": r.attachment_url,
               "buttons": r.buttons, "flow": r.flow, "reminders": r.reminders, "require_follow": r.require_follow,
               "follow_gate": {k: v for k, v in (r.follow_gate or {}).items() if k != "verified"}, "instant": r.instant, "active": r.active,
@@ -91,6 +91,10 @@ def clean_item(raw, accs):
     trigger = raw.get("trigger")
     if not isinstance(trigger, str) or trigger not in dict(Rule.TRIGGERS):
         raise ValueError("نوع کمپین ناشناخته است")
+    also = raw.get("also", [])
+    if not isinstance(also, list) or len(also) > 7 or any(not isinstance(t, str) or t not in dict(Rule.TRIGGERS) for t in also):
+        raise ValueError("نوع کمپین ناشناخته است")
+    also = [t for t in dict.fromkeys(also) if t != trigger]
     spec = raw.get("account") if isinstance(raw.get("account"), dict) else {}
     kind, uname = spec.get("kind"), spec.get("username") if isinstance(spec.get("username"), str) else ""
     same = [a for a in accs if a.kind == kind]
@@ -98,7 +102,7 @@ def clean_item(raw, accs):
         raise ValueError("اکانتی از این نوع در این پنل وصل نیست")
     exact = next((a for a in same if uname and a.username == uname), None)
     acc = exact or same[0]
-    if trigger in IG_ONLY and acc.kind != "ig":
+    if any(t in IG_ONLY for t in (trigger, *also)) and acc.kind != "ig":
         raise ValueError("این نوع کمپین فقط برای اینستاگرام است")
     buttons = _buttons(raw.get("buttons", []))
     msgs = _texts(raw.get("messages"), "متن دایرکت", 640 if buttons else 1000)
@@ -128,9 +132,9 @@ def clean_item(raw, accs):
             _url(att)
         except ValidationError:
             raise ValueError("لینک پیوست نامعتبر است")
-    want = (raw.get("media_id") if isinstance(raw.get("media_id"), str) else "").strip()[:64] if trigger in ("comment", "live") else ""
+    want = (raw.get("media_id") if isinstance(raw.get("media_id"), str) else "").strip()[:64] if {"comment", "live"} & {trigger, *also} else ""
     mid = want if exact and not Rule.objects.filter(account=acc, media_id=want).exists() else ""
-    return dict(account=acc, name=name, trigger=trigger, keywords=_strs(raw.get("keywords", []), "کلمات کلیدی", 50, 60), media_id=mid,
+    return dict(account=acc, name=name, trigger=trigger, also=also, keywords=_strs(raw.get("keywords", []), "کلمات کلیدی", 50, 60), media_id=mid,
                 public_replies=_strs(raw.get("public_replies", []), "ریپلای", 5, 300), messages=msgs, attachment_url=att, buttons=buttons,
                 flow=steps, reminders=_strs(raw.get("reminders", []), "یادآوری", 5, 1000), require_follow=follow, follow_gate=gate,
                 instant=bool(raw.get("instant")), active_in=bool(raw.get("active")) and not (want and not mid), needs_post=bool(want and not mid)), raw.get("voice_m4a") or ""

@@ -12,5 +12,5 @@ def fill(apps, _):
 
 
 class Migration(migrations.Migration):
-    dependencies = [("inbox", "0002_wamsg"), ("automation", "__latest__")]
+    dependencies = [("inbox", "0002_wamsg"), ("automation", "0006_rule_resume_at_delete_postswitch")]
     operations = [migrations.RunPython(fill, migrations.RunPython.noop)]

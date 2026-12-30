@@ -16,6 +16,7 @@ class Rule(models.Model):
     account = models.ForeignKey("channels_.Account", on_delete=models.CASCADE, verbose_name="اکانت")
     name = models.CharField("نام", max_length=80)
     trigger = models.CharField("نوع", max_length=14, choices=TRIGGERS, default="dm")
+    also = models.JSONField(default=list, blank=True)  # more triggers answered by the same campaign (comment + story + direct)
     match = models.CharField("تطبیق", max_length=8, choices=MATCH, default="contains")
     keywords = models.JSONField(default=list, blank=True)
     exclude = models.JSONField(default=list, blank=True)
@@ -39,6 +40,19 @@ class Rule(models.Model):
 
     class Meta:
         ordering = ["-created"]
+
+    def triggers(self):
+        return [self.trigger, *self.also]
+
+    def trigger_labels(self):
+        return [dict(self.TRIGGERS).get(t, t) for t in self.triggers()]
+
+    @staticmethod
+    def having(ts):
+        q = models.Q(trigger__in=ts)
+        for t in ts:
+            q |= models.Q(also__contains=[t])
+        return q
 
     @staticmethod
     def wake():
@@ -115,6 +129,20 @@ class Outbound(models.Model):
 
     class Meta:
         ordering = ["due_at", "seq"]
+
+
+class Backlog(models.Model):
+    """An old comment still waiting for an answer (see automation/backlog.py)."""
+    rule = models.ForeignKey(Rule, on_delete=models.CASCADE)
+    user_id = models.CharField(max_length=64)
+    username = models.CharField(max_length=120, blank=True)
+    comment_id = models.CharField(max_length=64)
+    commented_at = models.DateTimeField(db_index=True)
+    status = models.CharField(max_length=8, default="queued", db_index=True)  # queued | dm | public | skipped
+    done_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["rule", "user_id"], name="backlog_once_per_person")]
 
 
 class SeenEvent(models.Model):

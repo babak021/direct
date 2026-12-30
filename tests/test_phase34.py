@@ -134,3 +134,88 @@ class CommentCampaign(TestCase):
         self.assertIn("یک پیام بده", o.text)
         self.assertEqual(self.dms_after_writing_back(1)[0].extra["buttons"][0]["title"], "قیمت")
         self.assertEqual(len(self.dms_after_writing_back(2)), 1)
+
+
+class OneCampaignForAll(TestCase):
+    def setUp(self):
+        cache.clear()
+        User.objects.create_superuser("a", "", "p")
+        self.client.login(username="a", password="p")
+        self.acc = Account.objects.create(kind="ig", external_id="acc1", username="shop", active=True)
+        self.data = {"name": "n", "account": self.acc.pk, "ctype": ["post", "story", "direct"], "trigger": "comment", "media_id": "p1",
+                     "keywords_t": "قیمت", "messages_t": "سلام", "active": "on"}
+
+    def test_edit_keeps_one_campaign_bound_to_its_post(self):
+        from automation import engine
+        from automation.models import Rule
+        new = f"/rules/new/?type=post&account={self.acc.pk}&media_id=p1"
+        self.assertEqual(self.client.post(new, self.data).status_code, 302)
+        r = Rule.objects.get()
+        self.assertEqual(r.triggers(), ["comment", "story_reply", "dm"])
+        for kind, media in (("comment", "p1"), ("story_reply", ""), ("dm", ""), ("welcome", "")):
+            self.assertEqual(engine.pick([r], kind, "قیمت؟", media), r, kind)
+        self.assertIsNone(engine.pick([r], "comment", "قیمت", "p2"))
+        html = self.client.get(f"/rules/{r.pk}/").content.decode()
+        self.assertEqual(html.count('name="ctype" value="post" checked') + html.count('name="ctype" value="story" checked')
+                         + html.count('name="ctype" value="direct" checked'), 3)
+        self.client.post(f"/rules/{r.pk}/", {**self.data, "name": "edited"})
+        r = Rule.objects.get()
+        self.assertEqual((r.name, r.media_id, len(r.triggers())), ("edited", "p1", 3))
+        self.assertRedirects(self.client.get(new), f"/rules/{r.pk}/")
+        for t in ("post", "story", "direct"):
+            self.assertIn(f'id="r{r.pk}"', self.client.get(f"/rules/?type={t}").content.decode())
+
+    def test_direct_with_others_needs_a_keyword(self):
+        from automation.models import Rule
+        self.assertEqual(self.client.post("/rules/new/", {**self.data, "keywords_t": ""}).status_code, 200)
+        self.assertFalse(Rule.objects.exists())
+
+    def test_ai_instruction_is_never_cut(self):
+        from automation import ai
+        text = "دستور " * 5000 + "پایان"
+        self.client.post("/whatsapp/", {"save": "mode", "mode": "ai", "prompt": text})
+        self.assertEqual(Setting.get("ai_wa_prompt"), text)
+        self.assertNotIn("maxlength=\"4000\"", self.client.get("/whatsapp/").content.decode())
+        with mock.patch("core.llm.chat", return_value="ok") as chat:
+            ai.reply("wa", "سلام")
+        self.assertIn(text, chat.call_args.args[0])
+
+
+class BacklogRelease(TestCase):
+    def test_new_first_then_dm_then_public_invite(self):
+        import datetime as dt
+        from datetime import timedelta
+        from django.utils import timezone
+        from automation import backlog
+        from automation.models import Backlog, Contact, Outbound, Rule, Run
+        from core.models import Behavior
+        cache.clear()
+        b = Behavior.load()
+        b.work_start, b.work_end = dt.time(0, 0), dt.time(23, 59, 59)
+        now = timezone.now()
+        acc = Account.objects.create(kind="ig", external_id="acc1", username="shop", active=True)
+        r = Rule.objects.create(name="r", account=acc, trigger="comment", also=["dm"], keywords=["قیمت"], media_id="p1", messages=["سلام"], active=True)
+        for u, days in (("old", 12), ("fresh", 1), ("urgent", 6), ("answered", 2)):
+            Backlog.objects.create(rule=r, user_id=u, comment_id=f"c-{u}", commented_at=now - timedelta(days=days))
+        Outbound.objects.create(contact=Contact.objects.create(account=acc, external_id="answered"), text="x", due_at=now, status="sent")
+        waiting = Outbound.objects.create(contact=Contact.objects.create(account=acc, external_id="new"), text="x", due_at=now)
+
+        def step():
+            before = set(Outbound.objects.values_list("pk", flat=True))
+            backlog.release(b, now, 330)
+            o = Outbound.objects.exclude(pk__in=before).first()
+            return o and (o.contact.external_id, o.action)
+        self.assertIsNone(step())                                   # somebody new is waiting
+        Outbound.objects.filter(pk=waiting.pk).update(status="sent")
+        self.assertEqual(step(), ("urgent", "private_reply"))
+        Outbound.objects.update(status="sent")
+        self.assertIsNone(step())                                   # pause between two
+        seen = []
+        for _ in range(3):
+            cache.clear()
+            seen.append(step())
+            Outbound.objects.update(status="sent")
+        self.assertEqual(seen, [("fresh", "private_reply"), ("old", "public_reply"), None])
+        self.assertEqual(Backlog.objects.get(user_id="answered").status, "skipped")
+        self.assertEqual(set(Run.objects.values_list("contact__external_id", flat=True)), {"urgent", "fresh"})
+        self.assertIn("قیمت", Outbound.objects.get(comment_id="c-old").text)
