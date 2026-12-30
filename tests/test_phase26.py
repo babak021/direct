@@ -19,7 +19,13 @@ class HiddenProvider(TestCase):
 
     def test_no_key_form_and_no_provider_name_even_without_key(self):
         html = self.page()
-        self.assertIn("/accounts/connect/instagram/", html)
+        self.assertNotIn("/accounts/connect/instagram/", html)   # no button that can only fail
+        self.assertIn("هنوز روی سرور فعال نشده", html)
+        with self.settings(ZERNIO_API_KEY="k" * 20):
+            ready = self.page()
+        self.assertIn("/accounts/connect/instagram/", ready)
+        self.assertNotIn("هنوز روی سرور فعال نشده", ready)
+        html += ready
         for bad in ("zernio", "Zernio", "زرنیو", 'name="key"', "API"):
             self.assertNotIn(bad, html)
 

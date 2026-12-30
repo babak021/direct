@@ -1,6 +1,7 @@
 import secrets
 import requests
 from django.conf import settings
+from django.db import transaction
 from jobs.worker import Retry
 
 API = "https://api.telegram.org/bot{}/{}"
@@ -27,13 +28,15 @@ def connect(account, token):
     account.external_id, account.username = str(me["id"]), me.get("username", "")
     account.set_token(token)
     account.full_clean()
-    account.save()
     hook_secret = secrets.token_hex(24)
     from core.models import Setting
-    # register first, store after: if Telegram refuses, the old secret (still the one Telegram sends) keeps working
-    api(token, "setWebhook", url=f"{settings.PUBLIC_URL}/hooks/tg/{account.id}/",
-        secret_token=hook_secret, allowed_updates=["message", "callback_query"])
-    Setting.put(f"tg_hook_{account.id}", hook_secret, secret=True)
+    # all or nothing: a refused webhook must not leave a bot that looks connected but never receives a message
+    with transaction.atomic():
+        account.save()
+        # register first, store after: if Telegram refuses, the old secret (still the one Telegram sends) keeps working
+        api(token, "setWebhook", url=f"{settings.PUBLIC_URL}/hooks/tg/{account.id}/",
+            secret_token=hook_secret, allowed_updates=["message", "callback_query"])
+        Setting.put(f"tg_hook_{account.id}", hook_secret, secret=True)
 
 
 def typing(account, chat_id):

@@ -25,11 +25,15 @@ def _cooldown(seconds):
     return s
 
 
-def call(method, path, base=V2, idem=None, key=None, cosmetic=False, **kw):
+def api_key():
     from django.conf import settings
+    return settings.ZERNIO_API_KEY or Setting.get("zernio_key")
+
+
+def call(method, path, base=V2, idem=None, key=None, cosmetic=False, **kw):
     from django.core.cache import cache
     import time
-    key = key or settings.ZERNIO_API_KEY or Setting.get("zernio_key")
+    key = key or api_key()
     if not key:
         raise ZernioError("سرویس اتصال پیکربندی نشده است", "no_key")
     until = cache.get(COOL)
@@ -55,7 +59,7 @@ def call(method, path, base=V2, idem=None, key=None, cosmetic=False, **kw):
     body = r.json() if r.content else {}
     if r.status_code >= 400:
         e = body.get("error") if isinstance(body.get("error"), dict) else {"message": body.get("error")}
-        raise ZernioError(e.get("message") or r.text[:300], e.get("code", ""))
+        raise ZernioError(e.get("message") or r.text[:300], "bad_key" if r.status_code == 401 else e.get("code", ""))
     post = body.get("post") if isinstance(body, dict) else None
     if r.status_code == 207 or (isinstance(post, dict) and post.get("status") == "failed"):
         raise ZernioError(str((post or {}).get("platforms"))[:500], "publish_failed")

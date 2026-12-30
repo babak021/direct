@@ -20,6 +20,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 from automation import engine, flow as flowmod, voice
 from automation.models import Contact, Outbound, Rule
+from jobs.worker import Retry
 from channels_ import telegram, whatsapp, zernio
 from channels_.models import LIMITS, Account
 from core.models import Behavior, SecurityEvent, Setting
@@ -542,7 +543,10 @@ def accounts(request):
             telegram.connect(acc, request.POST["tg_token"].strip())
             messages.success(request, "ربات تلگرام متصل شد")
         except (ValidationError, ValueError) as e:
-            messages.error(request, "; ".join(e.messages) if hasattr(e, "messages") else str(e))
+            t = "; ".join(e.messages) if hasattr(e, "messages") else str(e)
+            messages.error(request, "توکن ربات درست نیست؛ آن را دوباره از BotFather کپی کنید" if t in ("Unauthorized", "Not Found") else t)
+        except Retry:
+            messages.error(request, "تلگرام پاسخ نداد و ربات وصل نشد؛ چند لحظه بعد دوباره تلاش کنید")
         return redirect("/settings/?tab=connect")
     by = {k: list(Account.objects.filter(kind=k)) for k in LIMITS}
     return render(request, "accounts.html", {"by": by, "LIMITS": LIMITS,
@@ -575,7 +579,10 @@ def connect(request, platform):
     try:
         url = zernio.connect_url("instagram", f"{settings.PUBLIC_URL}/accounts/callback/{tok}/")
     except Exception as e:  # noqa: BLE001
-        return _connect_page(request, False, "سرویس اتصال اینستاگرام هنوز پیکربندی نشده است؛ با پشتیبانی تماس بگیرید" if getattr(e, "code", "") == "no_key" else "اتصال به اینستاگرام ممکن نشد؛ چند لحظه بعد دوباره تلاش کنید")
+        _perr(e)   # log the real reason
+        text = {"no_key": "سرویس اتصال اینستاگرام هنوز پیکربندی نشده است؛ با پشتیبانی تماس بگیرید",
+                "bad_key": "کلید سرویس اتصال اینستاگرام روی سرور معتبر نیست؛ با پشتیبانی تماس بگیرید"}
+        return _connect_page(request, False, text.get(getattr(e, "code", ""), "اتصال به اینستاگرام ممکن نشد؛ چند لحظه بعد دوباره تلاش کنید"))
     return redirect(url)
 
 
@@ -1449,7 +1456,7 @@ def settings_page(request):
     if tab == "admins":
         extra["events"] = SecurityEvent.objects.all()[:50]
     return render(request, "settings.html", {"tab": tab, "admins": User.objects.order_by("date_joined"), "cal": Setting.get("calendar", "jalali"),
-                  "by": by, "LIMITS": LIMITS, "wa": whatsapp.status(),
+                  "by": by, "LIMITS": LIMITS, "wa": whatsapp.status(), "ig_ready": bool(zernio.api_key()),
                   "news_src": "\n".join(__import__("insights.news", fromlist=["x"]).sources()), **extra})
 
 
