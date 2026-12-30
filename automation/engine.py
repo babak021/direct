@@ -29,6 +29,14 @@ def matches(rule, text):
     return not rule.keywords or any(_hit(rule.match, k, t) for k in rule.keywords)
 
 
+def is_keyword(rule, text):
+    """True when the message is nothing but the campaign's keyword (punctuation, emoji and a doubled word allowed)."""
+    t = " ".join(re.sub(r"[^\w\s]", " ", norm(text)).split())
+    ks = [re.escape(" ".join(re.sub(r"[^\w\s]", " ", norm(k)).split())) for k in rule.keywords]
+    alt = "|".join(k for k in ks if k)
+    return bool(alt) and re.fullmatch(rf"(?:{alt})(?: (?:{alt}))*", t) is not None
+
+
 def pick(rules, trigger, text, media_id=""):
     c = sorted((r for r in rules if r.active and trigger in r.triggers()
                 and (not r.media_id or trigger not in ("comment", "live") or r.media_id == media_id)),

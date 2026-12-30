@@ -58,7 +58,7 @@ def _next(r, now, day):
     def done(st):
         Backlog.objects.filter(pk=row.pk).update(status=st, done_at=now)
     c, _ = Contact.objects.get_or_create(account=r.account, external_id=row.user_id, defaults={"username": row.username})
-    if c.human or c.opted_out or c.outbound.exclude(status__in=("failed", "cancelled")).exists():   # answered meanwhile
+    if c.human or c.opted_out or c.outbound.exclude(status__in=("failed", "cancelled")).exists() or c.wamsgs.filter(mine=True).exists():   # answered meanwhile, also by hand
         done("skipped")
         return 0
     if dm:

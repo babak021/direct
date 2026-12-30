@@ -9,6 +9,7 @@ import automation.handlers  # noqa: F401  registers the reply handlers
 import insights.ai  # noqa: F401  registers the AI analysis handler
 import insights.sync  # noqa: F401  registers the analytics sync handler
 import insights.news  # noqa: F401  registers the daily algorithm-news handler
+import inbox.ig  # noqa: F401  registers the Instagram mirror handler
 import inbox.wa  # noqa: F401  registers the WhatsApp mirror handler
 
 
@@ -31,7 +32,7 @@ class Command(BaseCommand):
 
     def tick(self):
         now = timezone.now()
-        for kind, every in (("pace", timedelta(seconds=5)), ("sync", timedelta(hours=1)), ("insights", timedelta(hours=3)), ("algo_news", timedelta(hours=24))):
+        for kind, every in (("pace", timedelta(seconds=5)), ("sync", timedelta(hours=1)), ("igsync", timedelta(minutes=3)), ("insights", timedelta(hours=3)), ("algo_news", timedelta(hours=24))):
             if now >= self._next.get(kind, now):
                 # one queued copy at a time, whatever the number of worker processes or restarts
                 if not Job.objects.filter(kind=kind, status="queued").exists():

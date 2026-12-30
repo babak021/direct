@@ -151,6 +151,9 @@ class Phase27(TestCase):
         ig = Account.objects.create(kind="ig", external_id="I", username="shop")
         c = Contact.objects.create(account=ig, external_id="u1")
         Inbound.objects.create(contact=c, text="hi", external_id="e1", kind="dm")
+        from django.utils import timezone
+        from inbox.models import WaMsg
+        WaMsg.objects.create(contact=c, wa_id="ig:1", text="hi", at=timezone.now())
         j = self.client.get("/inbox/unread/").json()
         self.assertEqual((j["p"]["ig"], j["g"]["ig_dm"]), (1, 1))
         self.assertIn('data-unread="ig"', self.client.get("/").content.decode())

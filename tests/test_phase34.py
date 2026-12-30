@@ -393,3 +393,80 @@ class AiSearch(TestCase):
         self.assertEqual(["tools" in j for j in seen], [True, True, False, False])
         self.assertIn(ai.NO_SEARCH, seen[2]["messages"][0]["content"])
         self.assertNotIn(ai.NO_SEARCH, seen[0]["messages"][0]["content"])
+
+
+class InstagramMirror(TestCase):
+    def ev(self, n, direction, text, via=None, typ=None, **obj):
+        o = {"id": f"mid{n}", "accountId": "acc1", "conversationId": "cv1", "message": text, "direction": direction, "sentVia": via, "attachments": [],
+             "senderId": "u1" if direction == "incoming" else "me", "createdAt": f"2026-12-30T10:0{n}:00.000Z", **obj}
+        return {"src": "zernio", "ev": {"id": f"e{n}", "type": "message.received" if direction == "incoming" else "message.sent", "data": {
+            "object": o, "account": {"id": "acc1"}, "conversation": {"id": "cv1", "participantId": "u1"},
+            "sender": {"name": "علی", "username": "ali"} if direction == "incoming" else {"username": "shop"},
+            "metadata": {"metaInteractive": {"buttons": [{"title": "فرم"}]}} if via else {}}}}
+
+    def setUp(self):
+        cache.clear()
+        User.objects.create_superuser("a", "", "p")
+        self.client.login(username="a", password="p")
+        self.acc = Account.objects.create(kind="ig", external_id="acc1", username="shop", active=True)
+
+    def test_every_direction_is_shown_once(self):
+        from automation.handlers import on_event
+        from automation.models import Contact
+        from inbox.models import WaMsg
+        for e in (self.ev(1, "outgoing", "متن کمپین", "api"), self.ev(2, "incoming", "سلام"), self.ev(3, "outgoing", "جواب همکار"), self.ev(2, "incoming", "سلام")):
+            on_event(e)
+        c = Contact.objects.get()
+        self.assertEqual((c.external_id, c.username, c.conversation_id), ("u1", "ali", "cv1"))
+        self.assertEqual(list(WaMsg.objects.values_list("mine", "via")), [(True, "bot"), (False, ""), (True, "phone")])
+        self.assertEqual(self.client.get("/inbox/unread/").json()["g"]["ig_dm"], 1)
+        self.assertEqual(self.client.get("/inbox/unread/").json()["g"]["wa_dm"], 0)
+        html = self.client.get(f"/inbox/ig/dm/{c.pk}/").content.decode()
+        for t in ("متن کمپین", "🔘 فرم", "سلام", "جواب همکار", "از گوشی", "شما: جواب همکار"):
+            self.assertIn(t, html)
+
+    def test_history_import_and_paging(self):
+        from automation.models import Contact
+        from inbox import ig
+        from inbox.models import WaMsg
+        convs = [{"id": f"cv{i}", "participantId": f"p{i}", "participantUsername": f"user{i}", "updatedTime": "2026-12-29T10:00:00.000Z"} for i in range(160)]
+
+        def pages(path, most=400, **k):
+            if path == "/conversations":
+                return iter(convs)
+            i = path.split("/")[2]
+            return iter([{"id": f"{i}-1", "message": "پیام", "direction": "incoming" if i == "cv7" else "outgoing", "createdAt": "2026-12-29T10:00:00.000Z"}])
+        with mock.patch("channels_.zernio.pages", side_effect=pages), mock.patch("inbox.ig.time.sleep"):
+            self.assertEqual(ig.sync(self.acc, full=True), (160, 1))
+            self.assertEqual(ig.sync(self.acc), (0, 0))        # nothing new: no message is fetched again
+        self.assertEqual((Contact.objects.count(), WaMsg.objects.count()), (160, 160))
+        self.assertEqual(self.client.get("/inbox/unread/").json()["g"]["ig_dm"], 1)
+        html = self.client.get("/inbox/ig/dm/").content.decode()
+        self.assertEqual(html.count('class="ix-item'), 150)
+        self.assertIn("?n=300", html)
+        html = self.client.get("/inbox/ig/dm/?n=300").content.decode()
+        self.assertEqual(html.count('class="ix-item'), 160)
+        self.assertNotIn("گفتگوهای قدیمی‌تر", html)
+
+
+class Reminder(TestCase):
+    def test_only_the_bare_keyword_is_reminded(self):
+        from automation.handlers import think
+        from automation.models import Contact, Inbound, Outbound, Rule
+        from django.utils import timezone
+        cache.clear()
+        acc = Account.objects.create(kind="ig", external_id="acc1", username="shop", active=True)
+        c = Contact.objects.create(account=acc, external_id="u", conversation_id="v", last_inbound=timezone.now())
+        Rule.objects.create(name="r", account=acc, trigger="dm", also=["comment"], keywords=["آرایشگر", "فرصت شغلی"], messages=["متن"], reminders=["یادآوری"], active=True)
+
+        def say(n, text, kind="dm"):
+            Inbound.objects.create(contact=c, kind=kind, text=text, comment_id="c" if kind == "comment" else "", external_id=f"i{n}")
+            think({"contact": c.pk})
+            c.refresh_from_db()
+            return list(Outbound.objects.order_by("id").values_list("text", flat=True))
+        self.assertEqual(say(1, "آرایشگر"), ["متن"])
+        for n, t in enumerate(("سلام من آرایشگر هستم", "ممنون", "آرایشگر ۲۴ سال سابقه", "آرایشگری"), 2):
+            self.assertEqual(say(n, t), ["متن"], t)
+        self.assertEqual(say(8, "من آرایشگر هستم", "comment"), ["متن"])
+        self.assertEqual(say(9, " آرایشگر!! 🌹"), ["متن", "یادآوری"])
+        self.assertEqual(say(10, "آرایشگر"), ["متن", "یادآوری"])      # once

@@ -3,7 +3,7 @@
 {% block content %}
 {% if wa_page %}{% if p == "tg" %}<div class="top"><div><h1>تلگرام</h1></div></div>
 {% include "_tg_nav.html" %}{% else %}<div class="top"><div><h1>واتس‌اپ</h1><p class="sub">آینهٔ کامل واتس‌اپ شما؛ پیام‌های گوشی و پنل با هم همگام‌اند</p></div></div>
-{% include "_wa_nav.html" %}{% if wa_down %}<p class="ix-note warn" role="status">واتس‌اپ فعلاً متصل نیست؛ پیام‌های ذخیره‌شده دیده می‌شوند ولی پیام تازه نمی‌آید و ارسال انجام نمی‌شود.</p>{% endif %}{% endif %}{% else %}<div class="top"><div><h1>صندوق پیام</h1><p class="sub">گفتگوی دستی با مخاطب‌های اینستاگرام</p></div></div>
+{% include "_wa_nav.html" %}{% if wa_down %}<p class="ix-note warn" role="status">واتس‌اپ فعلاً متصل نیست؛ پیام‌های ذخیره‌شده دیده می‌شوند ولی پیام تازه نمی‌آید و ارسال انجام نمی‌شود.</p>{% endif %}{% endif %}{% else %}<div class="top"><div><h1>صندوق پیام</h1><p class="sub">همهٔ دایرکت‌های پیج؛ پیام‌های کمپین، پنل و گوشی با هم</p></div></div>
 <nav class="seg tabs camp-sec" style="--sc:#DC2626" aria-label="نوع پیام">{% for k, l in groups %}{% with key="ig_"|add:k %}<a href="{% url 'inbox_tab' 'ig' k %}" class="{% if g == k %}on{% endif %}" {% if g == k %}aria-current="page"{% endif %}><span>{{ l }}<b class="num" data-unread="{{ key }}"{% if not counts|dictget:key %} hidden{% endif %}>{{ counts|dictget:key|fa }}</b></span></a>{% endwith %}{% endfor %}</nav>{% endif %}
 <div class="ix p-{{ p }} g-{{ g }}">
   <aside class="g ix-list">

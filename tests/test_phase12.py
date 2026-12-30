@@ -23,6 +23,8 @@ class InboxTabs(TestCase):
         n = [0]
         def inb(c, kind, text, cid=""):
             n[0] += 1
+            if c.account.kind == "ig" and kind != "comment":      # the Direct tab is the mirror of Instagram's own chat
+                WaMsg.objects.create(contact=c, wa_id=f"ig:{n[0]}", text=text, kind="story" if kind != "dm" else "text", at=timezone.now())
             return Inbound.objects.create(contact=c, kind=kind, text=text, comment_id=cid, external_id=f"e{n[0]}")
         inb(self.a, "dm", "سلام دایرکت"); inb(self.b, "story_reply", "ریپلای استوری"); inb(self.cmt, "comment", "قیمت؟", "cm1")
         inb(self.w, "dm", "سلام واتس"); inb(self.t, "dm", "سلام تلگرام")
@@ -35,7 +37,7 @@ class InboxTabs(TestCase):
         return {x.name for x in r.context["rows"]}
 
     def test_every_tab_lists_only_its_own_conversations(self):
-        self.assertEqual(self.names("/inbox/ig/dm/"), {"a"})
+        self.assertEqual(self.names("/inbox/ig/dm/"), {"a", "b"})      # a story reply is a direct message too
         self.assertEqual(self.names("/inbox/ig/story/"), {"b"})
         self.assertEqual(self.names("/inbox/ig/comment/"), {"c"})
         self.assertEqual(self.names("/whatsapp/chat/"), {"w"})
@@ -85,16 +87,18 @@ class InboxTabs(TestCase):
         self.client.post(u, {"act": "reply", "text": "جعلی", "mode": "public", "comment_id": "someone-elses"})
         self.assertEqual(Outbound.objects.filter(manual=True).count(), 2)          # a comment that is not this contact's is refused
 
-    def test_thread_shows_only_the_tab_s_traffic(self):
+    def test_direct_shows_the_whole_chat_and_story_only_its_own(self):
         self.inb(self.a, "story_reply", "استوری همین نفر")
         rule = Rule.objects.create(account=self.ig, name="r", trigger="story_reply", messages=["x"])
         run = Run.objects.create(rule=rule, contact=self.a, event_id="ev")
         Outbound.objects.create(contact=self.a, run=run, text="پاسخ استوری ربات", due_at=self.now, status="sent", sent_at=self.now)
         Outbound.objects.create(contact=self.a, text="پاسخ دایرکت دستی", manual=True, extra={"tab": "dm"}, due_at=self.now, status="sent", sent_at=self.now)
+        for i, t in enumerate(("پاسخ استوری ربات", "پاسخ دایرکت دستی")):
+            WaMsg.objects.create(contact=self.a, wa_id=f"ig:o{i}", text=t, mine=True, via="bot", at=self.now)
         dm = self.client.get(f"/inbox/ig/dm/{self.a.pk}/messages/").content.decode()
         st = self.client.get(f"/inbox/ig/story/{self.a.pk}/messages/").content.decode()
         self.assertIn("سلام دایرکت", dm); self.assertIn("پاسخ دایرکت دستی", dm)
-        self.assertNotIn("استوری همین نفر", dm); self.assertNotIn("پاسخ استوری ربات", dm)
+        self.assertIn("استوری همین نفر", dm); self.assertEqual(dm.count("پاسخ استوری ربات"), 1)      # the whole chat, each message once
         self.assertIn("استوری همین نفر", st); self.assertIn("پاسخ استوری ربات", st)
         self.assertNotIn("پاسخ دایرکت دستی", st)
 

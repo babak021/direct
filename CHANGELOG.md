@@ -4,7 +4,11 @@ All notable changes to Direct Panel. Versions follow [Semantic Versioning](https
 Only signed tags `vX.Y.Z` are releases; installs and the in-panel updater never install anything else.
 
 ## [Unreleased]
+### Changed
+- The campaign reminder goes only to someone who sends the keyword itself again; a sentence containing it, or any other message, gets none.
+
 ### Added
+- Inbox, Instagram, Direct: the full conversation as on the phone, including campaign messages (with their buttons) and replies typed in the Instagram app. `manage.py ig_history` imports what already exists; older conversations load in steps of 150.
 - The WhatsApp/Telegram AI can look things up on a fixed list of official sites (Setting `ai_wa_search` / `ai_tg_search`, space separated); sources are never shown to the contact.
 - WhatsApp and Telegram no longer follow Instagram's human-like settings: they answer at once, round the clock and without rests. Each has its own two speed fields.
 - AI answers follow the owner's instruction for length, see the last 20 messages and the current day and time, and know they have no search tool.

@@ -31,6 +31,11 @@ def _check(p, g):
         raise Http404
 
 
+def _mirrored(p, g):
+    """Tabs that show the exact copy of the app's chat instead of the bot's own log."""
+    return p == "wa" or (p == "ig" and g == "dm")
+
+
 def _out_group(o):
     if o.action in ("private_reply", "public_reply"):
         return "comment"
@@ -46,8 +51,8 @@ def unread_counts():
     out = {}
     for p, _ in PLATFORMS:
         for g in _groups(p):
-            if p == "wa":
-                last = dict(WaMsg.objects.filter(mine=False, deleted=False).values_list("contact").annotate(m=Max("at")))
+            if _mirrored(p, g):
+                last = dict(WaMsg.objects.filter(contact__account__kind=p, mine=False, deleted=False).exclude(kind="story").values_list("contact").annotate(m=Max("at")))
                 marks = dict(ReadMark.objects.filter(tab=g, contact__account__kind=p).values_list("contact_id", "at"))
                 out[(p, g)] = sum(1 for c, m in last.items() if m > marks.get(c, EPOCH))
                 continue
@@ -62,16 +67,16 @@ def unread_total():
     return cache.get_or_set("inbox_unread", lambda: sum(unread_counts().values()), 15)
 
 
-def _wa_rows(q="", only_unread=False):
+def _mirror_rows(p, q="", only_unread=False, n=150):
     last = WaMsg.objects.filter(contact=OuterRef("pk"), deleted=False).order_by("-at")
-    qs = (Contact.objects.filter(account__kind="wa").select_related("account")
+    qs = (Contact.objects.filter(account__kind=p).select_related("account")
           .annotate(last=Subquery(last.values("at")[:1]), txt=Subquery(last.values("text")[:1]), lk=Subquery(last.values("kind")[:1]), lm=Subquery(last.values("mine")[:1]),
-                    inc=Subquery(WaMsg.objects.filter(contact=OuterRef("pk"), mine=False, deleted=False).order_by("-at").values("at")[:1]),
+                    inc=Subquery(WaMsg.objects.filter(contact=OuterRef("pk"), mine=False, deleted=False).exclude(kind="story").order_by("-at").values("at")[:1]),
                     pend=Subquery(Outbound.objects.filter(contact=OuterRef("pk"), status__in=("pending", "held")).order_by().values("contact").annotate(n=Count("id")).values("n")))
           .filter(last__isnull=False))
     if q:
-        qs = qs.filter(Q(name__icontains=q) | Q(phone__icontains=q) | Q(external_id__icontains=q) | Exists(WaMsg.objects.filter(contact=OuterRef("pk"), text__icontains=q)))
-    rows = list(qs.order_by("-last")[:400])
+        qs = qs.filter(Q(name__icontains=q) | Q(username__icontains=q) | Q(phone__icontains=q) | Q(external_id__icontains=q) | Exists(WaMsg.objects.filter(contact=OuterRef("pk"), text__icontains=q)))
+    rows = list(qs.order_by("-last")[:3001 if only_unread else n])
     marks = dict(ReadMark.objects.filter(tab="dm", contact_id__in=[c.pk for c in rows]).values_list("contact_id", "at"))
     for c in rows:
         c.unread = bool(c.inc) and c.inc > marks.get(c.pk, EPOCH)
@@ -79,23 +84,23 @@ def _wa_rows(q="", only_unread=False):
         c.kind_fa = ""
     if only_unread:
         rows = [c for c in rows if c.unread]
-    return rows[:150]
+    return rows[:n]
 
 
-MEDIA_FA = {"image": "عکس", "video": "ویدیو", "voice": "پیام صوتی", "audio": "فایل صوتی", "sticker": "استیکر", "doc": "سند", "contact": "مخاطب", "location": "موقعیت مکانی"}
+MEDIA_FA = {"image": "عکس", "video": "ویدیو", "voice": "پیام صوتی", "audio": "فایل صوتی", "sticker": "استیکر", "doc": "فایل یا پست", "contact": "مخاطب", "location": "موقعیت مکانی"}
 VIA_FA = {"bot": "ربات", "manual": "دستی", "phone": "از گوشی"}
 
 
 THREAD_MAX = 300
 
 
-def _wa_thread(c):
+def _mirror_thread(c):
     items = []
     for m in list(c.wamsgs.order_by("-at")[:THREAD_MAX])[::-1]:   # polled every 5 s: never the whole history
         text = "این پیام حذف شد" if m.deleted else (m.text or (f"«{MEDIA_FA[m.kind]}»" if m.kind in MEDIA_FA else ""))
-        items.append({"d": "out" if m.mine else "in", "t": m.at, "text": text, "label": VIA_FA.get(m.via, "") if m.mine else "", "cid": "", "st": "sent" if m.mine else "",
-                      "tick": m.status if m.mine else 0, "edited": m.edited and not m.deleted, "gone": m.deleted})
-    for o in c.outbound.exclude(status__in=("cancelled", "sent")):  # sent ones already arrive from WhatsApp itself
+        items.append({"d": "out" if m.mine else "in", "t": m.at, "text": text, "label": VIA_FA.get(m.via, "") if m.mine else "استوری" if m.kind == "story" else "", "cid": "", "st": "sent" if m.mine else "",
+                      "tick": m.status if m.mine and c.account.kind == "wa" else 0, "edited": m.edited and not m.deleted, "gone": m.deleted})
+    for o in c.outbound.exclude(status__in=("cancelled", "sent")).exclude(action="public_reply"):  # sent ones already arrive from the app itself
         items.append({"d": "out", "t": o.sent_at or o.due_at, "text": o.text or ("پیام صوتی" if o.action == "voice" else ""), "cid": "",
                       "label": "دستی" if o.manual else "ربات", "st": o.status, "err": o.error if o.status == "failed" else ""})
     items.sort(key=lambda x: x["t"])
@@ -107,9 +112,9 @@ def _wa_thread(c):
     return items
 
 
-def _rows(p, g, q="", only_unread=False):
-    if p == "wa":
-        return _wa_rows(q, only_unread)
+def _rows(p, g, q="", only_unread=False, n=150):
+    if _mirrored(p, g):
+        return _mirror_rows(p, q, only_unread, n)
     kinds = GROUPS[g][1]
     last_in = Inbound.objects.filter(contact=OuterRef("pk"), kind__in=kinds).order_by("-created")
     pend = Outbound.objects.filter(contact=OuterRef("pk"), status__in=("pending", "held")).order_by().values("contact").annotate(n=Count("id")).values("n")
@@ -119,19 +124,19 @@ def _rows(p, g, q="", only_unread=False):
     if q:
         qs = qs.filter(Q(name__icontains=q) | Q(username__icontains=q) | Q(phone__icontains=q) | Q(external_id__icontains=q)
                        | Exists(Inbound.objects.filter(contact=OuterRef("pk"), kind__in=kinds, text__icontains=q)))
-    rows = list(qs.order_by("-last")[:400])
+    rows = list(qs.order_by("-last")[:3001 if only_unread else n])
     marks = dict(ReadMark.objects.filter(tab=g, contact_id__in=[c.pk for c in rows]).values_list("contact_id", "at"))
     for c in rows:
         c.unread = c.last > marks.get(c.pk, EPOCH)
         c.kind_fa = KIND_FA.get(c.lk, "")
     if only_unread:
         rows = [c for c in rows if c.unread]
-    return rows[:150]
+    return rows[:n]
 
 
 def _thread(c, g):
-    if c.account.kind == "wa":
-        return _wa_thread(c)
+    if _mirrored(c.account.kind, g):
+        return _mirror_thread(c)
     items = [{"d": "in", "t": i.created, "text": i.text, "label": KIND_FA.get(i.kind, i.kind), "cid": i.comment_id if i.kind in ("comment", "live") else "", "st": ""}
              for i in c.inbound.filter(kind__in=GROUPS[g][1]).order_by("-created")[:THREAD_MAX]]
     for o in c.outbound.exclude(status="cancelled").select_related("run__rule").order_by("-due_at")[:THREAD_MAX]:
@@ -213,6 +218,16 @@ def _chan(p, g, wa_page):
     return p, g
 
 
+def _paged(request, p, g, q, only):
+    """The list grows by 150 with «older conversations»: every conversation is reachable, the 8-second refresh stays small."""
+    n = min(max(to_int(request.GET.get("n")) or 150, 150), 3000)
+    rows = _rows(p, g, q, only, n + 1)
+    more = request.GET.copy()
+    more["n"] = n + 150
+    more.pop("sel", None)
+    return {"rows": rows[:n], "more": more.urlencode() if len(rows) > n else ""}
+
+
 @login_required
 def unread_json(request):
     """Header/sidebar badges, polled every few seconds: unread conversations per platform and per Instagram tab."""
@@ -237,7 +252,7 @@ def page(request, p="ig", g="dm", pk=None, wa_page=False):
         _mark_read(c, g)
     q, only = request.GET.get("q", "").strip()[:60], request.GET.get("unread") == "1"
     counts = unread_counts()
-    ctx = {"p": p, "g": g, "c": c, "q": q, "only": only, "rows": _rows(p, g, q, only), "platforms": PLATFORMS, "groups": [(k, GROUPS[k][0]) for k in _groups(p)],
+    ctx = {"p": p, "g": g, "c": c, "q": q, "only": only, **_paged(request, p, g, q, only), "platforms": PLATFORMS, "groups": [(k, GROUPS[k][0]) for k in _groups(p)],
            "counts": {f"{a}_{b}": n for (a, b), n in counts.items()}, "p_total": {a: sum(n for (x, _), n in counts.items() if x == a) for a, _ in PLATFORMS},
            "qs": request.GET.urlencode(), "u": _urls(p, g, wa_page), "wa_page": wa_page}
     if wa_page:
@@ -256,7 +271,7 @@ def rows_part(request, p="wa", g="dm", wa_page=False):
     p, g = _chan(p, g, wa_page)
     _check(p, g)
     sel = to_int(request.GET.get("sel"))
-    return render(request, "_ix_list.html", {"p": p, "g": g, "rows": _rows(p, g, request.GET.get("q", "").strip()[:60], request.GET.get("unread") == "1"), "sel": sel,
+    return render(request, "_ix_list.html", {"p": p, "g": g, **_paged(request, p, g, request.GET.get("q", "").strip()[:60], request.GET.get("unread") == "1"), "sel": sel,
                                               "qs": request.GET.urlencode(), "u": _urls(p, g, wa_page)})
 
 

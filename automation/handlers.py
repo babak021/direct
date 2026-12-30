@@ -105,6 +105,14 @@ def _tg(account_id, ev):
 @handler("event")
 def on_event(p):
     src, ev = p["src"], p["ev"]
+    if src == "zernio":
+        from inbox import ig
+        try:
+            with transaction.atomic():
+                ig.on_event(ev)
+        except Exception:  # noqa: BLE001  the mirror must never stop an answer
+            import logging
+            logging.getLogger(__name__).exception("instagram mirror failed")
     items = _zernio(ev) if src == "zernio" else _wa(ev) if src == "wa" else _tg(p.get("account"), ev)
     now = timezone.now()
     for it in items:
@@ -290,7 +298,8 @@ def think(p):
         if not rule:
             continue
         if _repeat_blocked(rule, c):
-            _remind(rule, c, b, kind, comment_id)
+            if engine.is_keyword(rule, text):   # a sentence that merely contains the word is conversation: never a reminder
+                _remind(rule, c, b, kind, comment_id)
             continue
         try:
             with transaction.atomic():
