@@ -67,13 +67,13 @@ for o in Outbound.objects.filter(status='failed').order_by('-id')[:3]: print('FA
   return $bad
 }
 
+cmd_logs() { dc logs -f --tail=100 "$@"; }
+
 cmd_keys() {  # the same questions as the installer; empty answers change nothing
   tty_ok || { echo "run this in a terminal" >&2; exit 1; }
   ZERNIO_KEY=; AI_URL=; AI_MODEL=; AI_KEY=; TG_TOKEN=; ADMIN_PASS=; DOMAIN=$(envv DEFAULT_SNI)
   say k_intro; ask_keys; apply_keys
 }
-
-cmd_logs() { dc logs -f --tail=100 "$@"; }
 
 cmd_update() {
   [ -d .update ] || { echo "The updater is not installed: bash deploy/install-updater.sh" >&2; exit 1; }
