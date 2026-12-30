@@ -26,13 +26,16 @@ def headers(key):
     return {"Authorization": f"Bearer {key}"} if key else {}
 
 
-def chat(system, user, max_tokens=1200, timeout=90, prefix="", history=None):
+def chat(system, user, max_tokens=1200, timeout=90, prefix="", history=None, search=None):
+    """search: list of domains the model may look up while answering (gateway-side `web_search` tool); None = no web access."""
     c = cfg(prefix)
     if not c:
         raise NotReady("مدل هوش مصنوعی سرور تنظیم نشده است")
     msgs = [{"role": "system", "content": system}, *(history or []), {"role": "user", "content": user}]
-    r = requests.post(f"{c[0]}/chat/completions", headers=headers(c[2]), timeout=timeout,
-                      json={"model": c[1], "max_tokens": max_tokens, "stream": False, "messages": msgs})
+    body = {"model": c[1], "max_tokens": max_tokens, "stream": False, "messages": msgs}
+    if search:
+        body["tools"] = [{"type": "web_search", "filters": {"allowed_domains": search}}]
+    r = requests.post(f"{c[0]}/chat/completions", headers=headers(c[2]), timeout=timeout, json=body)
     r.raise_for_status()
     raw = r.text
     if raw.lstrip().startswith("data:"):  # some gateways stream even when asked not to

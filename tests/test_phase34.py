@@ -370,3 +370,26 @@ class ChatSpeed(TestCase):
         self.client.login(username="a", password="p")
         self.client.post("/whatsapp/", {"save": "mode", "mode": "template", "prompt": "x", "wait": "7", "delay": "9999"})
         self.assertEqual((Behavior.chat_speed("wa"), Behavior.chat_speed("tg")), ((7, 600), (3, 0)))
+
+
+class AiSearch(TestCase):
+    def test_search_sites_citations_and_fallback(self):
+        from automation import ai
+        Setting.put("llm_url", "http://x/v1"); Setting.put("llm_model", "m")
+        Setting.put("ai_wa_search", "canada.ca uscis.gov")
+        cited = "حداقل **۱۷٫۹۵ دلار** است. ([canada.ca](https://www.canada.ca/a?b=1), [b](https://b.ca)) فرم: https://your-site.example/form/"
+        seen = []
+
+        def post(url, json=None, **k):
+            seen.append(json)
+            if "tools" in json and len(seen) == 2:
+                return mock.Mock(raise_for_status=mock.Mock(side_effect=requests.HTTPError(response=mock.Mock(status_code=400))))
+            return mock.Mock(text="{}", json=lambda: {"choices": [{"message": {"content": cited}}]})
+        with mock.patch("core.llm.requests.post", side_effect=post):
+            self.assertEqual(ai.reply("wa", "؟"), "حداقل *۱۷٫۹۵ دلار* است. فرم: https://your-site.example/form/")
+            ai.reply("wa", "؟")
+            ai.reply("tg", "؟")
+        self.assertEqual(seen[0]["tools"][0]["filters"]["allowed_domains"], ["canada.ca", "uscis.gov"])
+        self.assertEqual(["tools" in j for j in seen], [True, True, False, False])
+        self.assertIn(ai.NO_SEARCH, seen[2]["messages"][0]["content"])
+        self.assertNotIn(ai.NO_SEARCH, seen[0]["messages"][0]["content"])
