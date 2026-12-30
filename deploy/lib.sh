@@ -34,7 +34,7 @@ M q_pass2      "Repeat the password"                                            
 M q_zernio     "Zernio API key for Instagram (Enter to skip)"                         "کلید API زرنیو برای اینستاگرام (Enter = رد کردن)"
 M h_zernio     "Instagram works through Zernio (https://zernio.com → API keys). No Meta/Facebook key is needed."  "اینستاگرام از طریق زرنیو کار می‌کند (https://zernio.com ← API keys). کلید متا/فیسبوک لازم نیست."
 M q_ai_url     "AI endpoint base URL, OpenAI-compatible (Enter to skip)"             "آدرس مدل هوش مصنوعی، سازگار با OpenAI (Enter = رد کردن)"
-M h_ai         "Optional. Used for analytics reports and AI replies. Example: https://api.openai.com/v1"  "اختیاری. برای گزارش آنالیز و پاسخ هوشمند. مثال: https://api.openai.com/v1"
+M h_ai         "Optional. Used for WhatsApp/Telegram AI replies, analytics reports and the studio. Example: https://api.openai.com/v1"  "اختیاری. برای پاسخ هوشمند واتس‌اپ و تلگرام، گزارش آنالیز و استودیو. مثال: https://api.openai.com/v1"
 M q_ai_model   "AI model name"                                                        "نام مدل"
 M q_ai_key     "AI API key (Enter if none)"                                           "کلید API مدل (اگر ندارد Enter)"
 M q_tg         "Telegram bot token from @BotFather (Enter to skip)"                   "توکن ربات تلگرام از @BotFather (Enter = رد کردن)"
@@ -64,8 +64,9 @@ M healthy      "The panel is running."                                          
 M adm_made     "Admin account created."                                               "حساب مدیر ساخته شد."
 M adm_skip     "Admin not created here; use the one-time setup link below."           "مدیر اینجا ساخته نشد؛ از لینک راه‌اندازی یک‌بارمصرف زیر استفاده کنید."
 M zer_ok       "Zernio key accepted and the webhook is registered."                   "کلید زرنیو پذیرفته شد و وبهوک ثبت شد."
-M zer_fail     "Zernio setup failed (%s). Add the key later: Settings → Connections."  "تنظیم زرنیو انجام نشد (%s). بعداً در تنظیمات ← اتصال‌ها وارد کنید."
+M zer_fail     "Zernio setup failed (%s). Enter it again any time with: direct-panel keys"  "تنظیم زرنیو انجام نشد (%s). هر وقت خواستید دوباره وارد کنید: direct-panel keys"
 M ai_ok        "AI endpoint saved."                                                   "مدل هوش مصنوعی ذخیره شد."
+M ai_fail      "The AI model was saved but did not answer the test (%s). Correct it with: direct-panel keys"  "مدل هوش مصنوعی ذخیره شد ولی به آزمایش جواب نداد (%s). با این دستور اصلاحش کنید: direct-panel keys"
 M tg_ok        "Telegram bot connected."                                              "ربات تلگرام وصل شد."
 M tg_fail      "Telegram was not connected (%s). Do it later: Settings → Connections."  "تلگرام وصل نشد (%s). بعداً در تنظیمات ← اتصال‌ها انجام دهید."
 M upd_ok       "In-panel updater installed (Settings → Update)."                      "به‌روزرسانگر داخل پنل نصب شد (تنظیمات ← به‌روزرسانی)."
@@ -86,6 +87,8 @@ M c_studio     "studio      queue for this server's Hermes agent: caps | pending
 M c_health     "health      read-only health report (containers, channels, queue, errors)"        "health      گزارش سلامت فقط‌خواندنی (سرویس‌ها، کانال‌ها، صف، خطاها)"
 M c_logs       "logs [svc]  follow the logs (web, worker, wa, db, caddy)"              "logs [svc]  مشاهدهٔ زندهٔ لاگ (web، worker، wa، db، caddy)"
 M c_update     "update      update from GitHub (backup + health check + auto rollback)"  "update      به‌روزرسانی از GitHub (پشتیبان + بررسی سلامت + بازگشت خودکار)"
+M c_keys       "keys        enter or change the service keys (Zernio, AI model, Telegram)"  "keys        وارد کردن یا تغییر کلیدها (زرنیو، هوش مصنوعی، تلگرام)"
+M k_intro      "Press Enter to leave a key as it is."  "برای دست‌نزدن به هر مورد فقط Enter بزنید."
 M c_backup     "backup      save database, media, WhatsApp session and keys to one file"  "backup      ذخیرهٔ دیتابیس، رسانه، نشست واتس‌اپ و کلیدها در یک فایل"
 M c_bkkey      "backup-key  create the backup encryption key (private half shown once)"  "backup-key  ساخت کلید رمزنگاری پشتیبان (کلید خصوصی یک‌بار نمایش داده می‌شود)"
 M c_restore    "restore F   restore from a backup file"                               "restore F   بازیابی از فایل پشتیبان"
@@ -182,3 +185,36 @@ v_pass() { local r; if r=$(pw_problems "$1"); then return 0; fi; warn e_pass "$(
 
 rand_hex() { openssl rand -hex "$1"; }
 public_ip() { curl -4fsS --max-time 6 https://api.ipify.org 2>/dev/null || curl -4fsS --max-time 6 https://ifconfig.me 2>/dev/null || true; }
+
+# ---------------------------------------------------------------- service keys (installer and `direct-panel keys`)
+is_ip() { [[ $1 =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || [ "$1" = localhost ]; }
+v_opt_key() { v_opt "$1" v_key; }; v_opt_url() { v_opt "$1" v_url; }; v_opt_tg() { v_opt "$1" v_tgtoken; }
+
+ask_keys() {
+  dim h_zernio; ask ZERNIO_KEY q_zernio "" 1 v_opt_key
+  dim h_ai;     ask AI_URL q_ai_url "" 0 v_opt_url
+  if [ -n "$AI_URL" ]; then ask AI_MODEL q_ai_model "" 0 v_name; ask AI_KEY q_ai_key "" 1; fi
+  ask TG_TOKEN q_tg "" 1 v_opt_tg
+}
+
+# cfg_run <ok-key|-> <fail-key|-> <args…>: secrets travel through the environment, never argv
+cfg_run() {
+  local okk=$1 failk=$2 out; shift 2
+  if out=$(DIRECT_ADMIN_PASSWORD="$ADMIN_PASS" DIRECT_LLM_KEY="$AI_KEY" DIRECT_TG_TOKEN="${CFG_TG:-}" DIRECT_ZERNIO_KEY="${CFG_ZER:-}" \
+       docker compose exec -T -e DIRECT_ADMIN_PASSWORD -e DIRECT_LLM_KEY -e DIRECT_TG_TOKEN -e DIRECT_ZERNIO_KEY web python manage.py configure "$@" 2>&1); then
+    [ "$okk" = - ] || ok "$okk"; return 0
+  fi
+  warn "$failk" "$(printf '%s' "$out" | tail -n1 | cut -c1-160)"; return 1
+}
+
+apply_keys() {   # needs DOMAIN
+  local public=1; is_ip "$DOMAIN" && public=0
+  if [ -n "$AI_URL" ] && [ -n "$AI_MODEL" ]; then cfg_run ai_ok ai_fail --llm-url "$AI_URL" --llm-model "$AI_MODEL" || true; fi
+  if [ -n "$ZERNIO_KEY" ]; then
+    if [ "$public" = 1 ]; then CFG_ZER=$ZERNIO_KEY cfg_run zer_ok zer_fail --webhook || true
+    else CFG_ZER=$ZERNIO_KEY cfg_run zer_ok zer_fail || true; warn dns_ipmode; fi
+  fi
+  if [ -n "$TG_TOKEN" ]; then
+    if [ "$public" = 1 ]; then CFG_TG=$TG_TOKEN cfg_run tg_ok tg_fail || true; else warn dns_ipmode; fi
+  fi
+}

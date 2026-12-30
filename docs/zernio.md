@@ -15,7 +15,7 @@ analytics, and the webhook that delivers new messages and comments in real time.
 
 ### Owner setup (on the server, once)
 1. Create an API key in the Zernio dashboard.
-2. Put it into the panel **without it appearing in shell history or `ps`**: save it to a root-only file, then
+2. Run `direct-panel keys` and paste it (hidden input). For scripts, put it in **without it appearing in shell history or `ps`**: save it to a root-only file, then
    ```bash
    cd /opt/direct-panel
    DIRECT_ZERNIO_KEY="$(tr -d '\r\n ' </root/zernio-key.txt)" \

@@ -47,7 +47,7 @@ One panel, one server, your data. Humans-like auto replies (typing delays, rest 
 
 ## Keys you may be asked for
 
-All are optional at install time. Telegram is connected in **Settings → Connections**; the Zernio key and the AI gateway are set by the server owner on the server (see [docs/zernio.md](docs/zernio.md)), never in the panel.
+All are optional at install time. Telegram is connected in **Settings → Connections**; the Zernio key and the AI gateway are set by the server owner on the server, by the installer or later with `direct-panel keys`, never in the panel. The repository ships without any key, account or address: yours are asked for during installation and stay on your server.
 
 | Key | Used for | Where to get it |
 |---|---|---|
@@ -96,6 +96,7 @@ direct-panel health                    read-only health report (containers, chan
 direct-panel logs [web|worker|wa|db|caddy]
 direct-panel update [--check|--force|--rollback]
 direct-panel backup [file]             database + media + WhatsApp session + keys -> one file
+direct-panel keys                      enter or change the service keys (Zernio, AI, Telegram)
 direct-panel backup-key                create the backup encryption key (private half shown once)
 direct-panel restore <file>            restore (a safety copy of the current state is made first)
 direct-panel uninstall [--purge]       remove the panel (see below)
@@ -252,7 +253,7 @@ MIT, see [LICENSE](LICENSE). Third-party components and their licences: [THIRD_P
 
 ## کلیدهایی که ممکن است بخواهد
 
-همه در زمان نصب اختیاری‌اند. تلگرام در **تنظیمات ← اتصال‌ها** وصل می‌شود؛ کلید زرنیو و درگاه هوش مصنوعی را صاحب سرور روی خود سرور تنظیم می‌کند (راهنما: [docs/zernio.md](docs/zernio.md))، نه در پنل.
+همه در زمان نصب اختیاری‌اند. تلگرام در **تنظیمات ← اتصال‌ها** وصل می‌شود؛ کلید زرنیو و درگاه هوش مصنوعی را صاحب سرور هنگام نصب یا بعداً با دستور `direct-panel keys` وارد می‌کند، نه در پنل. در این مخزن هیچ کلید، اکانت یا آدرسی نیست؛ مشخصات شما هنگام نصب پرسیده می‌شود و فقط روی سرور خودتان می‌ماند.
 
 | کلید | کاربرد | از کجا |
 |---|---|---|
@@ -301,6 +302,7 @@ direct-panel health                    گزارش سلامت فقط‌خواند
 direct-panel logs [web|worker|wa|db|caddy]
 direct-panel update [--check|--force|--rollback]
 direct-panel backup [file]             دیتابیس + رسانه + نشست واتس‌اپ + کلیدها ← یک فایل
+direct-panel keys                      وارد کردن یا تغییر کلیدها (زرنیو، هوش مصنوعی، تلگرام)
 direct-panel backup-key                ساخت کلید رمزنگاری پشتیبان (کلید خصوصی یک‌بار نمایش داده می‌شود)
 direct-panel restore <file>            بازیابی (ابتدا از وضعیت فعلی یک نسخهٔ ایمنی گرفته می‌شود)
 direct-panel uninstall [--purge]       حذف پنل (پایین‌تر توضیح داده شده)

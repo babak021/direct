@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# direct-panel — manage this installation:  status | health | logs | update | backup | restore | uninstall | studio
+# direct-panel — manage this installation:  status | health | keys | logs | update | backup | restore | uninstall | studio
 # Works from anywhere:  direct-panel <command>   (installed as a symlink to this file by deploy/install.sh)
 set -Eeuo pipefail
 SELF="$(readlink -f "${BASH_SOURCE[0]}")"
@@ -65,6 +65,12 @@ for o in Outbound.objects.filter(status='failed').order_by('-id')[:3]: print('FA
   local n; n=$(dc logs --since 10m web worker wa caddy 2>&1 | grep -ciE 'traceback|error' || true); echo "$n lines"; [ "${n:-0}" = 0 ] || { dc logs --since 10m web worker wa caddy 2>&1 | grep -iE 'traceback|error' | tail -3 | cut -c1-220; }
   echo "== disk / memory"; df -h / | tail -1 | awk '{print "disk used " $5 ", free " $4}'; free -m | awk 'NR==2{print "ram free " $7 " MB of " $2 " MB"}'
   return $bad
+}
+
+cmd_keys() {  # the same questions as the installer; empty answers change nothing
+  tty_ok || { echo "run this in a terminal" >&2; exit 1; }
+  ZERNIO_KEY=; AI_URL=; AI_MODEL=; AI_KEY=; TG_TOKEN=; ADMIN_PASS=; DOMAIN=$(envv DEFAULT_SNI)
+  say k_intro; ask_keys; apply_keys
 }
 
 cmd_logs() { dc logs -f --tail=100 "$@"; }
@@ -227,13 +233,14 @@ case ${1:-help} in
   status) shift; cmd_status;;
   logs) shift; cmd_logs "$@";;
   health) shift; cmd_health;;
+  keys) shift; cmd_keys;;
   update) shift; cmd_update "$@";;
   backup) shift; cmd_backup "$@";;
   backup-key) shift; cmd_backup_key;;
   restore) shift; cmd_restore "$@";;
   uninstall|remove) shift; cmd_uninstall "$@";;
   studio) shift; dc exec -T web python manage.py studio "$@";;   # bridge for this server's Hermes agent (hermes/direct-panel-studio)
-  help|-h|--help) say usage; for k in c_status c_health c_logs c_update c_backup c_bkkey c_restore c_uninstall c_studio; do printf '  %s\n' "$(t "$k")"; done
+  help|-h|--help) say usage; for k in c_status c_health c_keys c_logs c_update c_backup c_bkkey c_restore c_uninstall c_studio; do printf '  %s\n' "$(t "$k")"; done
     printf '\n  update --check | --force | --rollback      restore FILE --yes      uninstall [--purge] [--yes]\n';;
   *) die need_arg "$1";;
 esac

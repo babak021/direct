@@ -5,6 +5,7 @@ Only signed tags `vX.Y.Z` are releases; installs and the in-panel updater never 
 
 ## [Unreleased]
 ### Fixed
+- Installer: the AI model you enter now serves every AI feature (WhatsApp/Telegram replies too, not only analytics) and is tested on the spot. New command `direct-panel keys` asks for the service keys again after installation.
 - Full review: a slow model or a throttled provider no longer delays receiving and sending messages; a restart cannot duplicate or lose messages; a campaign that was not delivered can be asked for again; a post that could not be cancelled stays in the list; busy-provider errors are readable and the posts page retries by itself; image previews and the page picture show again; updates accept the shipped compose file and check every service.
 ### Security
 - Hardening across the panel, the webhooks, the installer and the updater; details are not published.

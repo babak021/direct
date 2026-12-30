@@ -20,7 +20,7 @@ Direct panel installer / نصب‌کنندهٔ پنل دایرکت
   --tz ZONE               time zone, e.g. Asia/Tehran
   --admin-user NAME       admin username          (password: env DIRECT_ADMIN_PASSWORD, or typed when asked)
   --zernio-key KEY        Zernio API key (Instagram)   (or env DIRECT_ZERNIO_KEY)
-  --ai-url URL --ai-model NAME   OpenAI-compatible model for analytics/AI replies (key: env DIRECT_AI_KEY)
+  --ai-url URL --ai-model NAME   OpenAI-compatible model for every AI feature (key: env DIRECT_AI_KEY)
   --tg-token TOKEN        Telegram bot token           (or env DIRECT_TG_TOKEN)
   --github-token TOKEN    read-only token for updates from a private repo (or env GITHUB_TOKEN)
   --http-port N --https-port N   host ports (default 80 / 443; a domain needs the defaults)
@@ -160,9 +160,7 @@ ensure_docker() {
 }
 
 port_busy() { [ -n "$(ss -ltnH "sport = :$1" 2>/dev/null)" ]; }
-is_ip() { [[ $1 =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || [ "$1" = localhost ]; }
 slug()  { basename "$ROOT" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n_-' '_' | sed 's/^[_-]*//'; }
-v_opt_key() { v_opt "$1" v_key; }; v_opt_url() { v_opt "$1" v_url; }; v_opt_tg() { v_opt "$1" v_tgtoken; }
 
 # ------------------------------------------------------------------ questions
 collect() {
@@ -180,10 +178,7 @@ collect() {
     [ -n "$ADMIN_PASS" ] && { v_pass "$ADMIN_PASS" || exit 1; }
     [ -n "$ADMIN_PASS" ] || { ADMIN_PASS="$(openssl rand -base64 24 | tr -d '/+=' | cut -c1-14)aA1!"; GENERATED_PASS=1; }
   fi
-  dim h_zernio; ask ZERNIO_KEY q_zernio "" 1 v_opt_key
-  dim h_ai;     ask AI_URL q_ai_url "" 0 v_opt_url
-  if [ -n "$AI_URL" ]; then ask AI_MODEL q_ai_model "" 0 v_name; ask AI_KEY q_ai_key "" 1; fi
-  ask TG_TOKEN q_tg "" 1 v_opt_tg
+  ask_keys
   ask GH_TOKEN q_ghtoken "" 1 v_opt_key
 }
 
@@ -239,27 +234,9 @@ except Exception: print(0)" 2>/dev/null || echo 0)
   return 1
 }
 
-# cfg_run <ok-key|-> <fail-key|-> <args…>: secrets travel through the environment, never argv
-cfg_run() {
-  local okk=$1 failk=$2 out; shift 2
-  if out=$(DIRECT_ADMIN_PASSWORD="$ADMIN_PASS" DIRECT_AI_KEY="$AI_KEY" DIRECT_TG_TOKEN="${CFG_TG:-}" DIRECT_ZERNIO_KEY="${CFG_ZER:-}" \
-       docker compose exec -T -e DIRECT_ADMIN_PASSWORD -e DIRECT_AI_KEY -e DIRECT_TG_TOKEN -e DIRECT_ZERNIO_KEY web python manage.py configure "$@" 2>&1); then
-    [ "$okk" = - ] || ok "$okk"; return 0
-  fi
-  warn "$failk" "$(printf '%s' "$out" | tail -n1 | cut -c1-160)"; return 1
-}
-
 configure_panel() {
-  local public=1; is_ip "$DOMAIN" && public=0
   if [ -n "$ADMIN_USER" ]; then cfg_run adm_made adm_fail --admin-user "$ADMIN_USER" --admin-password "" || ADMIN_USER=; fi
-  if [ -n "$AI_URL" ] && [ -n "$AI_MODEL" ]; then cfg_run ai_ok cfg_fail --ai-url "$AI_URL" --ai-model "$AI_MODEL" || true; fi
-  if [ -n "$ZERNIO_KEY" ]; then
-    if [ "$public" = 1 ]; then CFG_ZER=$ZERNIO_KEY cfg_run zer_ok zer_fail --webhook || true
-    else CFG_ZER=$ZERNIO_KEY cfg_run zer_ok zer_fail || true; warn dns_ipmode; fi
-  fi
-  if [ -n "$TG_TOKEN" ]; then
-    if [ "$public" = 1 ]; then CFG_TG=$TG_TOKEN cfg_run tg_ok tg_fail || true; else warn dns_ipmode; fi
-  fi
+  apply_keys
 }
 
 FW_ADDED=
@@ -323,7 +300,7 @@ summary() {
   else secret_line "$(printf '  %-30s %s' "$(t d_setup):" "$url/setup/?t=$(envv SETUP_TOKEN)")"; fi
   printf '\n  %s\n  %s\n' "$(t d_secrets "$ROOT")" "$(t d_next)"
   printf '\n  %s%s%s\n' "$C_B" "$(t d_cmds)" "$C_0"
-  local k; for k in c_status c_logs c_update c_backup c_restore c_uninstall; do printf '    direct-panel %s\n' "$(t "$k")"; done
+  local k; for k in c_status c_keys c_logs c_update c_backup c_restore c_uninstall; do printf '    direct-panel %s\n' "$(t "$k")"; done
   printf '%s━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━%s\n' "$C_G" "$C_0"
 }
 
