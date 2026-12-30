@@ -351,16 +351,27 @@ def comment_items(rule, c, msg, comment_id):
 
 
 def _comment_dm(rule, c, msg):
-    """(text, extra, buttons still owed). One message whenever Instagram allows it: buttons for a known follower, else the
-    links as text. Buttons to a non-follower are refused AND burn the comment's only private reply."""
+    """(text, extra, buttons still owed). Text and real buttons in one message, for everybody: whether a commenter follows the page is
+    unknown until they write, and Instagram accepts buttons for them (checked live). A refusal is handled by _dm_refused."""
     if not rule.buttons:
         return msg, {}, False
-    if len(msg) <= 640 and _follow_state(c) is True:
+    if len(msg) <= 640:
         return msg, {"buttons": rule.buttons}, False
-    text = msg + "\n\n" + "\n".join(f"{x['title']}: {x['url']}" for x in rule.buttons if x.get("url"))
-    if all(x.get("url") for x in rule.buttons) and len(text) <= 1000:
-        return text, {}, False
-    return msg + "\nبرای دریافت لینک‌ها یک پیام بده", {}, True
+    return msg + "\nبرای دریافت دکمه‌ها یک پیام بده", {}, True   # Instagram's limit for a text with buttons
+
+
+def _dm_refused(o, rest):
+    """Instagram refused the DM of a comment: never claim «sent to your direct»; invite the person to send the keyword instead."""
+    r = o.run.rule if o.run_id else None
+    if not r or not r.keywords or "dm" not in r.triggers():
+        return
+    text = random.choice(backlog.INVITE).format(k=r.keywords[0])
+    pub = next((x for x in rest if x.action == "public_reply"), None)
+    if pub:
+        pub.text = text
+        pub.save(update_fields=["text"])
+    else:
+        Outbound.objects.create(contact=o.contact, action="public_reply", text=text, comment_id=o.comment_id, extra={"tab": "comment"}, due_at=timezone.now())
 
 
 def _follow_state(c):
@@ -575,6 +586,8 @@ def pace(_p):
                     x.save(update_fields=["status", "error"])
                     if x.run_id and x is o:
                         Run.objects.filter(pk=x.run_id).update(status="failed")
+                    if x.action == "private_reply":
+                        _dm_refused(x, rest)
                     continue
                 x.status, x.sent_at = "sent", timezone.now()
                 x.save(update_fields=["status", "sent_at"])

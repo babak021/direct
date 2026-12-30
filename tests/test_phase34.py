@@ -119,21 +119,45 @@ class CommentCampaign(TestCase):
         self.assertEqual(call.call_args.kwargs["json"], {"text": "سلام", "buttons": [{"type": "url", **self.URL[0]}]})
         self.assertEqual(self.dms_after_writing_back(1), [])
 
-    def test_others_get_the_links_as_text_in_the_same_message(self):
+    def test_everybody_gets_real_buttons(self):
+        from automation.models import Outbound
         for state in (False, None):
             with self.subTest(state=state):
                 Account.objects.all().delete()
-                from automation.models import Outbound
                 Outbound.objects.all().delete()
                 o = self.run_comment(state, self.URL)
-                self.assertIn("فرم: https://example.com", o.text)
-                self.assertFalse(o.extra.get("buttons"))
+                self.assertEqual((o.text, o.extra["buttons"]), ("سلام", self.URL))
 
-    def test_multi_step_buttons_follow_the_first_message_once(self):
-        o = self.run_comment(False, [{"title": "قیمت", "payload": "قیمت"}])
-        self.assertIn("یک پیام بده", o.text)
-        self.assertEqual(self.dms_after_writing_back(1)[0].extra["buttons"][0]["title"], "قیمت")
-        self.assertEqual(len(self.dms_after_writing_back(2)), 1)
+    def test_step_buttons_are_sent_with_the_text_too(self):
+        o = self.run_comment(None, [{"title": "قیمت", "payload": "قیمت"}])
+        self.assertEqual(o.extra["buttons"][0]["title"], "قیمت")
+        self.assertEqual(self.dms_after_writing_back(1), [])
+
+    def test_refused_dm_becomes_an_invitation_under_the_comment(self):
+        import datetime as dt
+        from django.utils import timezone
+        from automation.handlers import pace
+        from automation.models import Outbound, Rule, Run
+        from channels_.zernio import ZernioError
+        from core.models import Behavior
+        cache.clear()
+        Behavior.load()
+        Behavior.objects.update(work_start=dt.time(0, 0), work_end=dt.time(23, 59, 59))
+        self.run_comment(None, self.URL)
+        Rule.objects.update(also=["dm"])
+        Outbound.objects.update(due_at=timezone.now(), typed=True)
+
+        def call(m, path, **k):
+            if path.endswith("private-replies"):
+                raise ZernioError("not eligible")
+            return {}
+        with mock.patch("channels_.zernio.call", side_effect=call):
+            pace({})
+        self.assertEqual(Outbound.objects.get(action="private_reply").status, "failed")
+        pub = Outbound.objects.get(action="public_reply")
+        self.assertEqual(pub.status, "sent")
+        self.assertIn("«آرایشگر»", pub.text)
+        self.assertEqual(Run.objects.get().status, "failed")      # so the keyword in a DM still brings the campaign
 
 
 class OneCampaignForAll(TestCase):
