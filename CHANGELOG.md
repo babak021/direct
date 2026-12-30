@@ -5,6 +5,7 @@ Only signed tags `vX.Y.Z` are releases; installs and the in-panel updater never 
 
 ## [Unreleased]
 ### Fixed
+- Instagram: events from v2 webhooks were all rejected with 400 because only the v1 signature was checked, so no message or comment reached the panel. Both signatures are verified now.
 - Settings, Connections: an unreachable Telegram no longer ends in an error page, a refused webhook no longer leaves a bot that looks connected but receives nothing, and a wrong bot token is explained in Persian.
 - Instagram: when the connection service is not set up on the server, the card says so instead of offering a button that can only fail; a rejected server key is reported as such and logged. The connect button returns to normal when the login tab is closed without finishing.
 

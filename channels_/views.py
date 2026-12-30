@@ -1,7 +1,10 @@
+import base64
 import hashlib
 import hmac
 import json
 import os
+import re
+import time
 from django.db import IntegrityError, transaction
 from django.http import HttpResponse, HttpResponseBadRequest, HttpResponseForbidden
 from django.views.decorators.csrf import csrf_exempt
@@ -28,13 +31,32 @@ def _once(event_id):
         return False
 
 
+def _zernio_signed(req, secret):
+    """v2 webhooks (what `configure` creates) sign as Standard Webhooks; v1 ones send a hex HMAC of the body."""
+    sigs = req.headers.get("webhook-signature")
+    if sigs is None:
+        mac = hmac.new(secret.encode(), req.body, hashlib.sha256).hexdigest()
+        return hmac.compare_digest(mac.encode(), req.headers.get("X-Zernio-Signature", "").encode())
+    ts = req.headers.get("webhook-timestamp", "")
+    if not re.fullmatch(r"[0-9]{1,12}", ts) or abs(time.time() - int(ts)) > 300:   # replay window
+        return False
+    key = secret.encode()
+    if secret.startswith("whsec_"):
+        try:
+            key = base64.b64decode(secret[6:], validate=True)
+        except ValueError:
+            pass   # a custom secret that is not base64 is used as text
+    mac = hmac.new(key, f"{req.headers.get('webhook-id', '')}.{ts}.".encode() + req.body, hashlib.sha256).digest()
+    want = b"v1," + base64.b64encode(mac)
+    return any(hmac.compare_digest(want, x.encode()) for x in sigs.split())
+
+
 @csrf_exempt
 @require_POST
 def zernio_hook(req):
     from django.conf import settings
     secret = settings.ZERNIO_WEBHOOK_SECRET or Setting.get("zernio_webhook_secret", "")
-    mac = hmac.new(secret.encode(), req.body, hashlib.sha256).hexdigest()
-    if not secret or not hmac.compare_digest(mac, req.headers.get("X-Zernio-Signature", "")):
+    if not secret or not _zernio_signed(req, secret):
         return HttpResponseBadRequest("bad signature")
     ev = _json(req)
     if ev is None:
