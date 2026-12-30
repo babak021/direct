@@ -1475,5 +1475,9 @@ def settings_page(request):
 @require_POST
 def notices_read(request):
     from core.models import Notice
-    Notice.objects.filter(read=False).update(read=True)
+    upto = to_int(request.POST.get("upto"))   # the bell sends the newest id it showed: a notice that arrived since then stays
+    q = Notice.objects.filter(read=False)
+    (q.filter(pk__lte=upto) if upto is not None else q).update(read=True)
+    if upto is not None:
+        return HttpResponse(status=204)
     return back(request, "dashboard")

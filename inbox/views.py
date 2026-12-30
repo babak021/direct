@@ -151,6 +151,8 @@ def _thread(c, g):
 def _mark_read(c, g):
     ReadMark.objects.update_or_create(contact=c, tab=g, defaults={"at": timezone.now()})
     cache.delete_many(["inbox_unread", "inbox_unread_map"])
+    from core.models import Notice
+    Notice.objects.filter(read=False, url=c.chat_url()).update(read=True)
 
 
 def _handle_post(request, c, p, g):

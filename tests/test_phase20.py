@@ -35,7 +35,7 @@ class WaMirror(TestCase):
     def test_history_is_not_unread_live_is_(self):
         mirror({"items": [m("H1", h=True)]})
         self.assertEqual(self.client.get("/whatsapp/").content.decode().count("ix-item unread"), 0)
-        mirror({"items": [m("L1", ts=NOW + 60)]})
+        mirror({"items": [m("L1", ts=int(time.time()) + 60)]})
         self.assertEqual(self.client.get("/whatsapp/").content.decode().count("ix-item unread"), 1)
 
     def test_receipts_edit_delete_read(self):

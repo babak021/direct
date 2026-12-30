@@ -2478,3 +2478,4 @@ a.pico{text-decoration:none}
   .tools{position:static;margin:0 0 8px;justify-content:flex-end}
 }
 @media (max-width:640px){nav.seg.tabs.camp-sec a,nav.seg.tabs a{flex:0 0 auto}}
+.pop a.nt{color:inherit;text-decoration:none}.pop .nt small{font-size:11px;color:var(--t3)}.pop .empty[hidden]{display:none}

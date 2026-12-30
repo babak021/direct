@@ -83,6 +83,9 @@ class Contact(models.Model):
     def label(self):
         return self.username or self.name or self.phone or self.external_id
 
+    def chat_url(self):
+        return {"wa": f"/whatsapp/chat/{self.pk}/", "tg": f"/telegram/chat/{self.pk}/"}.get(self.account.kind, f"/inbox/ig/dm/{self.pk}/")
+
 
 class Inbound(models.Model):
     contact = models.ForeignKey(Contact, on_delete=models.CASCADE, related_name="inbound")

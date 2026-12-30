@@ -44,7 +44,7 @@ def release(b, now, daily_max):
 
 def _next(r, now, day):
     """Release one row. Returns the pause after it, 0 for a skipped row, None when nothing can go now."""
-    from .handlers import _comment_dm
+    from .handlers import comment_items
     q = Backlog.objects.filter(rule=r, status="queued")
     row = q.filter(commented_at__gt=now - DM_WINDOW).order_by("commented_at").first()   # nearest deadline first
     dm = row is not None
@@ -62,13 +62,10 @@ def _next(r, now, day):
         done("skipped")
         return 0
     if dm:
-        text, extra, owed = _comment_dm(r, c, engine.render(engine.variant(r.messages), c))
-        if r.buttons:
-            c.state.update(flow_rule=r.id, flow_btns=[x["title"] for x in r.buttons], **({"links_rule": r.id} if owed else {}))
-            c.save(update_fields=["state"])
+        items = comment_items(r, c, engine.render(engine.variant(r.messages), c), row.comment_id)
         run = Run.objects.create(rule=r, contact=c, event_id=f"backlog:{row.comment_id}")
-        Outbound.objects.create(contact=c, run=run, action="private_reply", text=text, extra=extra, comment_id=row.comment_id,
-                                due_at=now, deadline=row.commented_at + timedelta(days=7) - timedelta(hours=1))
+        Outbound.objects.bulk_create([Outbound(contact=c, run=run, seq=i, due_at=now, deadline=row.commented_at + timedelta(days=7) - timedelta(hours=1), **it)
+                                      for i, it in enumerate(items)])
         Rule.objects.filter(pk=r.pk).update(hits=F("hits") + 1)
         done("dm")
         return GAP_DM

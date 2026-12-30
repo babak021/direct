@@ -219,3 +219,85 @@ class BacklogRelease(TestCase):
         self.assertEqual(Backlog.objects.get(user_id="answered").status, "skipped")
         self.assertEqual(set(Run.objects.values_list("contact__external_id", flat=True)), {"urgent", "fresh"})
         self.assertIn("قیمت", Outbound.objects.get(comment_id="c-old").text)
+
+
+class WholeCampaignAtOnce(TestCase):
+    URL = [{"title": "فرم", "url": "https://example.com"}]
+
+    def setUp(self):
+        import datetime as dt
+        from automation.models import Contact, Rule
+        from core.models import Behavior
+        from django.utils import timezone
+        cache.clear()
+        Behavior.load()
+        Behavior.objects.update(work_start=dt.time(0, 0), work_end=dt.time(23, 59, 59))
+        self.acc = Account.objects.create(kind="ig", external_id="acc1", username="shop", active=True)
+        self.rule = Rule.objects.create(name="r", account=self.acc, trigger="comment", also=["dm"], keywords=["قیمت"], messages=["سلام"],
+                                        public_replies=["دایرکت"], buttons=self.URL, voice="voice/abc.src", active=True)
+        self.c = Contact.objects.create(account=self.acc, external_id="u1", username="x")
+        self.now = timezone.now()
+
+    def answer(self, kind, text="قیمت", n=1, comment=""):
+        from automation.handlers import pace, think
+        from automation.models import Inbound, Outbound
+        from django.utils import timezone
+        Inbound.objects.create(contact=self.c, kind=kind, text=text, comment_id=comment, external_id=f"i{n}")
+        Outbound.objects.all().delete()
+        Account.objects.update(last_send_at=None)
+        with mock.patch("channels_.zernio.is_follower", return_value=True), mock.patch("channels_.zernio.call") as call:
+            think({"contact": self.c.pk})
+            Outbound.objects.filter(seq=0).update(due_at=timezone.now(), typed=True)   # only the first is due
+            pace({})
+        self.c.refresh_from_db()
+        self.assertFalse(Outbound.objects.filter(status="pending").exists())
+        return [(a.args[1], a.kwargs["json"]) for a in call.call_args_list if "json" in a.kwargs]
+
+    def test_direct(self):
+        self.c.conversation_id, self.c.last_inbound = "v1", self.now
+        self.c.save()
+        text, voice = self.answer("dm")
+        self.assertEqual((text[1]["message"], len(text[1]["buttons"])), ("سلام", 1))
+        self.assertEqual((voice[1]["attachmentType"], voice[1]["attachmentUrl"].endswith("/media/voice/abc.m4a")), ("audio", True))
+
+    def test_comment_with_open_chat_gets_everything_at_once(self):
+        self.c.conversation_id, self.c.last_inbound = "v1", self.now
+        self.c.save()
+        sent = self.answer("comment", comment="c1")
+        self.assertEqual([p.rsplit("/", 1)[1] for p, _ in sent], ["private-replies", "messages", "replies"])
+
+    def test_comment_without_chat_gets_the_voice_when_they_write_back(self):
+        sent = self.answer("comment", comment="c1")
+        self.assertEqual([p.rsplit("/", 1)[1] for p, _ in sent], ["private-replies", "replies"])
+        self.assertIn("پیام صوتی", sent[0][1]["text"])
+        self.c.conversation_id, self.c.last_inbound = "v1", self.now
+        self.c.save()
+        back = self.answer("dm", "سلام", 2)
+        self.assertEqual([j.get("attachmentType") for _, j in back], ["audio"])
+        self.assertNotIn("voice_rule", self.c.state)
+
+
+class Bell(TestCase):
+    def test_wording_link_and_seen(self):
+        from automation.handlers import _handoff
+        from automation.models import Contact
+        from core.models import Notice
+        cache.clear()
+        User.objects.create_superuser("a", "", "p")
+        self.client.login(username="a", password="p")
+        wa = Account.objects.create(kind="wa", external_id="w", username="98912")
+        c = Contact.objects.create(account=wa, external_id="98935@s.whatsapp.net", name=".", phone="+98935")
+        _handoff(c, "سلام")
+        n = Notice.objects.get()
+        self.assertEqual((n.title, n.url), ("پیام بی‌پاسخ واتس‌اپ از +98935", f"/whatsapp/chat/{c.pk}/"))
+        self.assertIn(f'data-id="{n.pk}"', self.client.get("/behavior/").content.decode())
+        later = Notice.objects.create(title="تازه")
+        self.assertEqual(self.client.post("/notices/read/", {"upto": n.pk}).status_code, 204)
+        html = self.client.get("/behavior/").content.decode()
+        self.assertNotIn(n.title, html)
+        self.assertIn(f'data-id="{later.pk}"', html)
+        Notice.objects.filter(pk=n.pk).update(read=False)
+        with mock.patch("channels_.whatsapp.status", return_value={"status": "open"}):
+            self.assertEqual(self.client.get(n.url).status_code, 200)
+        n.refresh_from_db()
+        self.assertTrue(n.read)

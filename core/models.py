@@ -52,6 +52,7 @@ class Notice(models.Model):
     kind = models.CharField(max_length=8, choices=KINDS, default="info")
     title = models.CharField(max_length=120)
     body = models.TextField(blank=True, max_length=600)
+    url = models.CharField(max_length=200, blank=True)   # panel page it is about; opening that page also marks it read
     created = models.DateTimeField(auto_now_add=True)
     expires = models.DateTimeField(null=True, blank=True)
     read = models.BooleanField(default=False)

@@ -184,8 +184,8 @@ def _queue(c, items, b, kind, instant, run=None, deadline=None):
                          comment=kind in ("comment", "live"))
     for r in rows:
         r.run = run
-        if kind.startswith("story"):   # one campaign can serve several inbox tabs
-            r.extra = {**(r.extra or {}), "tab": "story"}
+        # one campaign can serve several inbox tabs: remember which one this answer belongs to
+        r.extra = {**(r.extra or {}), "tab": "story" if kind.startswith("story") else "comment" if kind in ("comment", "live") else "dm"}
     Outbound.objects.bulk_create(rows)
 
 
@@ -197,8 +197,9 @@ def _handoff(c, text):
     c.human = True
     c.save(update_fields=["human"])
     c.outbound.filter(status__in=["pending", "held"], manual=False).update(status="cancelled")
-    label = {"wa": "واتس‌اپ", "tg": "تلگرام"}.get(c.account.kind, "")
-    Notice.objects.create(kind="info", title=f"{label}: {(c.name or c.username or c.external_id)[:40]} منتظر پاسخ شماست"[:120], body=(text or "")[:300])
+    label = {"wa": "واتس‌اپ", "tg": "تلگرام"}.get(c.account.kind, "اینستاگرام")
+    who = next((x for x in (c.name, c.username, c.phone) if any(ch.isalnum() for ch in x or "")), "مخاطب بدون نام")   # some people are named "."
+    Notice.objects.create(kind="info", title=f"پیام بی‌پاسخ {label} از {who[:50]}", body=(text or "")[:300], url=c.chat_url())
 
 
 @handler("think")
@@ -245,12 +246,15 @@ def think(p):
                 _queue(c, [{"action": "dm", "text": engine.render(gate.pick((grule.follow_gate or {}).get("ask"), gate.DEFAULT_ASK), c),
                             "extra": {"buttons": btns}}], b, "dm", False)
                 continue
-        if kind not in ("comment", "live") and c.state.get("links_rule"):   # they wrote back after a comment reply: send the promised buttons
-            owed = next((r for r in rules if r.id == c.state["links_rule"]), None)
-            c.state.pop("links_rule")
+        if kind not in ("comment", "live") and (c.state.get("links_rule") or c.state.get("voice_rule")):
+            # they wrote back after a comment reply: send the rest of the campaign (buttons, voice) right away
+            by_id = {r.id: r for r in rules}
+            links, voiced = by_id.get(c.state.pop("links_rule", None)), by_id.get(c.state.pop("voice_rule", None))
             c.save(update_fields=["state"])
-            if owed and owed.buttons:
-                _queue(c, [{"action": "dm", "text": "این هم لینک‌ها 👇", "extra": {"buttons": owed.buttons}}], b, "dm", owed.instant)
+            rest = [{"action": "dm", "text": "این هم لینک‌ها 👇", "extra": {"buttons": links.buttons}}] if links and links.buttons else []
+            rest += _voice_items(voiced) if voiced else []
+            if rest:
+                _queue(c, rest, b, "dm", True)
                 continue
         stepped = None
         if kind not in ("comment", "live"):
@@ -298,14 +302,7 @@ def think(p):
         items = []
         if kind in ("comment", "live") and c.account.kind == "ig":
             if msg:
-                text, extra, owed = _comment_dm(rule, c, msg)
-                items.append({"action": "private_reply", "text": text, "comment_id": comment_id, "extra": extra})
-                if rule.buttons:
-                    c.state.update(flow_rule=rule.id, flow_btns=[b["title"] for b in rule.buttons])
-                    c.state.pop("links_rule", None)
-                    if owed:
-                        c.state["links_rule"] = rule.id
-                    c.save(update_fields=["state"])
+                items += comment_items(rule, c, msg, comment_id)
             pub = engine.variant(rule.public_replies)
             if pub:
                 items.append({"action": "public_reply", "text": engine.render(pub, c), "comment_id": comment_id})
@@ -322,11 +319,33 @@ def think(p):
             if rule.buttons and rule.flow:
                 c.state.update(flow_rule=rule.id, flow_btns=[b["title"] for b in rule.buttons])
                 c.save(update_fields=["state"])
-            if rule.voice:
-                items.append({"action": "voice", "text": "", "extra": {"voice": rule.voice_stem()}})
+            items += _voice_items(rule)
         if items:
             _queue(c, items, b, kind, rule.instant, run)
             Rule.objects.filter(pk=rule.pk).update(hits=F("hits") + 1)
+
+
+def _voice_items(rule):
+    return [{"action": "voice", "text": "", "extra": {"voice": rule.voice_stem()}}] if rule.voice else []
+
+
+def comment_items(rule, c, msg, comment_id):
+    """The DM part of a comment answer. Instagram allows ONE text message per comment, so a voice can follow at once only if the
+    person's 24-hour chat window is open; otherwise the text says so and the voice goes out the moment they write back."""
+    talk = bool(c.conversation_id) and engine.window_open(c)
+    wait = bool(rule.voice) and not talk
+    note = "\n\n🎧 برای دریافت پیام صوتی، یک پیام بفرستید" if wait else ""
+    if len(msg) + len(note) > (640 if rule.buttons else 1000):
+        note = ""
+    text, extra, owed = _comment_dm(rule, c, msg + note)
+    if rule.buttons:
+        c.state.update(flow_rule=rule.id, flow_btns=[x["title"] for x in rule.buttons])
+    for k, on in (("links_rule", owed), ("voice_rule", wait)):
+        c.state.pop(k, None)
+        if on:
+            c.state[k] = rule.id
+    c.save(update_fields=["state"])
+    return [{"action": "private_reply", "text": text, "comment_id": comment_id, "extra": extra}, *([] if wait else _voice_items(rule))]
 
 
 def _comment_dm(rule, c, msg):
@@ -399,8 +418,7 @@ def _gate_tap(c, rule, b, ev_id):
     if rule.buttons and rule.flow:
         c.state.update(flow_rule=rule.id, flow_btns=[x["title"] for x in rule.buttons])
         c.save(update_fields=["state"])
-    if rule.voice:
-        items.append({"action": "voice", "text": "", "extra": {"voice": rule.voice_stem()}})
+    items += _voice_items(rule)
     if items:
         _queue(c, items, b, "dm", rule.instant)
 
@@ -491,7 +509,7 @@ def pace(_p):
         _typing(o)
         Outbound.objects.filter(pk=o.pk).update(typed=True)
     backlog.release(b, now, ZERNIO_DAILY_MAX)
-    # one send per account per tick
+    # one person per account per tick; all parts of one answer (text, buttons, voice, comment reply) go out together
     day_start = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
     for acc in Account.objects.filter(active=True):
         with transaction.atomic():
@@ -522,25 +540,32 @@ def pace(_p):
                       if not Outbound.objects.filter(contact=o.contact, status="pending", run=o.run, seq__lt=o.seq).exists()), None)
             if not o:
                 continue
-            try:
-                _send(o)
-            except Retry as r:
-                o.due_at = now + timedelta(seconds=r.seconds)
-                o.save(update_fields=["due_at"])
+            rest = [] if o.manual else list(Outbound.objects.select_related("contact__account").filter(
+                contact=o.contact, run=o.run, status="pending", manual=False, seq__gt=o.seq).order_by("seq"))
+            done = 0
+            for x in [o, *rest]:
+                try:
+                    _send(x)
+                except Retry as r:   # the rest keeps its order and follows this one
+                    x.due_at = now + timedelta(seconds=r.seconds)
+                    x.save(update_fields=["due_at"])
+                    break
+                except Exception as e:
+                    x.status, x.error = "failed", redact(e)[:500]
+                    x.save(update_fields=["status", "error"])
+                    if x.run_id and x is o:
+                        Run.objects.filter(pk=x.run_id).update(status="failed")
+                    continue
+                x.status, x.sent_at = "sent", timezone.now()
+                x.save(update_fields=["status", "sent_at"])
+                if x.run_id and x is o:
+                    Run.objects.filter(pk=x.run_id).update(status="sent")
+                done += 1
+            if not done:
                 continue
-            except Exception as e:
-                o.status, o.error = "failed", redact(e)[:500]
-                o.save(update_fields=["status", "error"])
-                if o.run_id:
-                    Run.objects.filter(pk=o.run_id).update(status="failed")
-                continue
-            o.status, o.sent_at = "sent", now
-            o.save(update_fields=["status", "sent_at"])
-            if o.run_id:
-                Run.objects.filter(pk=o.run_id).update(status="sent")
-            acc.last_send_at = now
+            acc.last_send_at = timezone.now()
             if not o.manual:
-                acc.sent_since_rest += 1
+                acc.sent_since_rest += 1   # one answer, however many parts it has
                 if acc.sent_since_rest >= b.burst_size:
                     acc.rest_until = now + timedelta(minutes=random.uniform(b.rest_min_m, b.rest_max_m))
             acc.save(update_fields=["last_send_at", "sent_since_rest", "rest_until"])

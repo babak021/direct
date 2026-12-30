@@ -93,10 +93,7 @@ class Funnel(TestCase):
         with mock.patch("automation.handlers.telegram.send") as s, mock.patch("automation.handlers.telegram.send_voice") as v:
             pace({})
             self.assertTrue(s.called)
-            Outbound.objects.filter(action="dm").update(status="sent")
-            Account.objects.update(last_send_at=None)
-            pace({})
-            v.assert_called_once()
+            v.assert_called_once()   # same moment as the text, not a tick later
             self.assertTrue(v.call_args[0][2].endswith("voice/abc.ogg"))
 
 
