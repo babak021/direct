@@ -73,3 +73,37 @@ class ZernioV2Signature(TestCase):
         self.assertEqual(self.post(key=b"wrong"), 400)
         self.assertEqual(self.post(age=900), 400)
         self.assertEqual(self.post(sent=b'{"id":"evt_2"}'), 400)
+
+
+class CommentCampaign(TestCase):
+    """Real v2 payload shape: the account id is only in data.account.id."""
+    def test_comment_is_answered_and_links_follow_the_first_message(self):
+        from automation.handlers import on_event, think
+        from automation.models import Inbound, Outbound, Rule
+        from jobs.models import Job
+        acc = Account.objects.create(kind="ig", external_id="acc1", username="shop", active=True)
+        Rule.objects.create(name="r", account=acc, trigger="comment", keywords=["آرایشگر"], media_id="p1", messages=["سلام"],
+                            public_replies=["دایرکت"], buttons=[{"title": "فرم", "url": "https://example.com"}], active=True)
+        cid = "acc1:p1:c1"
+
+        def think_all():
+            for j in Job.objects.filter(kind="think", status="queued"):
+                think(j.payload)
+                j.delete()
+
+        on_event({"src": "zernio", "ev": {"id": "e1", "type": "comment.received", "data": {
+            "account": {"id": "acc1"}, "post": {"id": None, "platformPostId": "p1"},
+            "object": {"id": cid, "message": "ارایشگر آرایشگر", "from": {"id": "u1", "username": "x", "isOwner": False}}}}})
+        self.assertEqual(Inbound.objects.get().comment_id, cid)
+        think_all()
+        self.assertEqual(sorted(Outbound.objects.values_list("action", "comment_id")), [("private_reply", cid), ("public_reply", cid)])
+
+        def dm(n):
+            on_event({"src": "zernio", "ev": {"id": f"m{n}", "type": "message.received", "data": {"account": {"id": "acc1"}, "object": {
+                "id": f"m{n}", "accountId": "acc1", "conversationId": "v1", "senderId": "u1", "message": "لینک", "direction": "incoming"}}}})
+            think_all()
+        dm(1)
+        out = Outbound.objects.get(action="dm")
+        self.assertEqual(out.extra["buttons"][0]["url"], "https://example.com")
+        dm(2)
+        self.assertEqual(Outbound.objects.filter(action="dm").count(), 1)

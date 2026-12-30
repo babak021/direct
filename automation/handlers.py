@@ -41,7 +41,7 @@ def _zernio(ev):
     data = ev.get("data") or {}
     obj = data.get("object") or ev.get("message") or ev.get("comment") or {}
     acc_id = ((ev.get("account") or {}).get("accountId") or data.get("accountId") or obj.get("accountId")
-              or (data.get("account") or {}).get("accountId"))
+              or (data.get("account") or {}).get("accountId") or (data.get("account") or {}).get("id"))   # v2 comments: data.account.id only
     if typ.startswith("account."):
         a = ev.get("account") or data.get("object") or {}
         Account.objects.filter(external_id=a.get("accountId") or a.get("id") or "").update(
@@ -243,6 +243,13 @@ def think(p):
                 _queue(c, [{"action": "dm", "text": engine.render(gate.pick((grule.follow_gate or {}).get("ask"), gate.DEFAULT_ASK), c),
                             "extra": {"buttons": btns}}], b, "dm", False)
                 continue
+        if kind not in ("comment", "live") and c.state.get("links_rule"):   # they wrote back after a comment reply: send the promised buttons
+            owed = next((r for r in rules if r.id == c.state["links_rule"]), None)
+            c.state.pop("links_rule")
+            c.save(update_fields=["state"])
+            if owed and owed.buttons:
+                _queue(c, [{"action": "dm", "text": "این هم لینک‌ها 👇", "extra": {"buttons": owed.buttons}}], b, "dm", owed.instant)
+                continue
         stepped = None
         if kind not in ("comment", "live"):
             fr = next((r for r in rules if r.id == c.state.get("flow_rule")), None)
@@ -292,7 +299,7 @@ def think(p):
                 tail = "\nبرای دریافت لینک‌ها یک پیام بده" if rule.buttons else ""
                 items.append({"action": "private_reply", "text": msg + tail, "comment_id": comment_id})
                 if rule.buttons:
-                    c.state.update(flow_rule=rule.id, flow_btns=[b["title"] for b in rule.buttons])
+                    c.state.update(flow_rule=rule.id, flow_btns=[b["title"] for b in rule.buttons], links_rule=rule.id)
                     c.save(update_fields=["state"])
             pub = engine.variant(rule.public_replies)
             if pub:
