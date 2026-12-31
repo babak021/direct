@@ -664,3 +664,18 @@ class Audit(TestCase):
         self.assertEqual(set(svc), {"db", "caddy"})
         self.assertEqual(m.compose_policy({"services": svc}), [])
         self.assertTrue(m.compose_policy({"services": {"web": {"cap_add": ["CHOWN"]}}}))
+
+    def test_quick_second_message_does_not_cancel_the_template(self):
+        from automation.handlers import pace, think
+        from automation.models import Inbound, Outbound, Rule
+        Rule.objects.create(name="w", account=self.wa, trigger="welcome", messages=["خوش آمدید"], active=True)
+        c = self.contact(self.wa)
+        for n in range(2):
+            Inbound.objects.create(contact=c, text=f"پیام {n}", external_id=f"q{n}")
+            think({"contact": c.pk})
+        c.refresh_from_db()
+        self.assertTrue(c.human)
+        Outbound.objects.update(due_at=c.last_inbound, typed=True)
+        with mock.patch("channels_.whatsapp.send", return_value={}) as send:
+            pace({})
+        self.assertEqual([x.args[1] for x in send.call_args_list], ["خوش آمدید"])

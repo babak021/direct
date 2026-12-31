@@ -203,12 +203,12 @@ def _never_sent(rows):
 
 
 def _handoff(c, text):
-    """Stop the bot for this contact and tell the operator (bell + unread badge show it)."""
+    """Stop the bot for this contact and tell the operator (bell + unread badge show it).
+    An answer already on its way still goes out: a quick second message must not cost the person the first reply."""
     if c.human:
         return
     c.human = True
     c.save(update_fields=["human"])
-    c.outbound.filter(status__in=["pending", "held"], manual=False).update(status="cancelled")
     _alert(c, text)
 
 

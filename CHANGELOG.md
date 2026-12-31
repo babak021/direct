@@ -4,6 +4,8 @@ All notable changes to Direct Panel. Versions follow [Semantic Versioning](https
 Only signed tags `vX.Y.Z` are releases; installs and the in-panel updater never install anything else.
 
 ## [Unreleased]
+### Fixed
+- WhatsApp / Telegram templates: someone who sends a second message right after the first still gets the template; before, the hand-over to a human cancelled it.
 
 ## [5.11.0] - 2026-12-30
 **One manual step for panels installed before this version:** releases are signed with a new key, so the Update button of an older panel refuses them. Run the install command from the README once, as root, with `--dir <folder of your panel>`; settings and data are kept. Later updates work from the panel again.
