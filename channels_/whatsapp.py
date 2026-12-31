@@ -10,9 +10,9 @@ def _h():
     return {"X-WA-Secret": os.environ.get("WA_SECRET", "")}
 
 
-def _req(method, path, **kw):
+def _req(method, path, timeout=20, **kw):
     try:
-        r = requests.request(method, BASE + path, headers=_h(), timeout=20, **kw)
+        r = requests.request(method, BASE + path, headers=_h(), timeout=timeout, **kw)
     except requests.RequestException as e:
         if path.startswith("/send") and maybe_sent(e):   # it may already be on the phone: a resend would be a duplicate message
             raise RuntimeError("ارسال پاسخ نداد؛ شاید رسیده باشد، دوباره فرستاده نشد") from None
@@ -60,3 +60,12 @@ def send_voice(jid, path):
     import base64
     with open(path, "rb") as f:
         return _req("POST", "/send-voice", json={"jid": jid, "b64": base64.b64encode(f.read()).decode()})
+
+
+def send_file(jid, kind, path, name, meta=None):
+    import base64
+    m = meta or {}
+    with open(path, "rb") as f:
+        b64 = base64.b64encode(f.read()).decode()
+    return _req("POST", "/send-file", timeout=120, json={"jid": jid, "kind": kind, "name": name, "mime": "image/png" if path.endswith(".png") else "image/jpeg",
+                                                         "w": m.get("w"), "h": m.get("h"), "thumb": m.get("thumb"), "b64": b64})

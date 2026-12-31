@@ -119,7 +119,8 @@ class RuleForm(forms.ModelForm):
                                       error_messages={"required": "حداقل یکی از پست، استوری یا دایرکت را انتخاب کنید"})
     keywords_t = forms.CharField(label="کلمات کلیدی (هر خط یکی)", required=False, widget=forms.Textarea(attrs={"rows": 3}))
     reminder_t = forms.CharField(required=False, widget=forms.HiddenInput)
-    messages_t = forms.CharField(label="متن دایرکت", widget=forms.Textarea(attrs={"rows": 6}), error_messages={"required": "متن دایرکت را بنویسید"})
+    messages_t = forms.CharField(label="متن دایرکت", required=False, widget=forms.Textarea(attrs={"rows": 6}))
+    voice_del = forms.BooleanField(required=False)
     public_t = forms.CharField(label="متن ریپلی زیر کامنت", required=False, widget=forms.Textarea(attrs={"rows": 4}))
     buttons_t = forms.CharField(label="دکمه‌ها (هر خط: عنوان | لینک)", required=False, widget=forms.Textarea(attrs={"rows": 3}))
     gate_ask_t = forms.CharField(required=False, widget=forms.HiddenInput)
@@ -181,8 +182,6 @@ class RuleForm(forms.ModelForm):
 
     def clean_messages_t(self):
         xs = [m.strip() for m in self.cleaned_data["messages_t"].replace("\r", "").split("\n===\n") if m.strip()]
-        if not xs:
-            raise ValidationError("حداقل یک متن لازم است")
         if len(xs) > 5:
             raise ValidationError("حداکثر ۵ نسخه")
         has_btn = bool(self.data.get("buttons_t", "").strip())
@@ -242,6 +241,12 @@ class RuleForm(forms.ModelForm):
     def clean(self):
         d = super().clean()
         ct = d.get("ctype") or []
+        has_voice = isinstance(d.get("voice"), UploadedFile) or bool(d.get("voice") and not d.get("voice_del"))
+        if not d.get("messages_t") and not {"messages_t", "voice"} & set(self.errors):   # text and voice are independent; one is enough
+            if not has_voice:
+                self.add_error("messages_t", "متن دایرکت را بنویسید یا یک ویس بگذارید")
+            elif d.get("buttons_t"):
+                self.add_error("buttons_t", "دکمه بدون متن ارسال نمی‌شود؛ متن بنویسید یا دکمه‌ها را بردارید")
         if ct and d.get("trigger") and ctype_of(d["trigger"]) not in ct:
             self.add_error("trigger", "این نوع پیام با نوع کمپین جور نیست")
         if len(ct) > 1 and "direct" in ct and not _lines(d.get("keywords_t")):
@@ -262,6 +267,8 @@ class RuleForm(forms.ModelForm):
     def save(self, commit=True):
         r = super().save(commit=False)
         d = self.cleaned_data
+        if d["voice_del"] and not isinstance(d.get("voice"), UploadedFile):
+            r.voice = ""
         r.keywords, r.exclude, r.match, r.repeat = _lines(d["keywords_t"]), [], "contains", "once"
         r.reminders = d["reminder_t"]
         r.messages, r.public_replies, r.buttons, r.flow = d["messages_t"], d["public_t"], d["buttons_t"], d["flow_t"]
@@ -410,7 +417,7 @@ def rule_edit(request, pk=None):
     if f.is_bound:  # server rejected the form: show what was typed, not suggestions
         cd = getattr(f, "cleaned_data", {})
         for k, key in (("messages", "messages_t"), ("public", "public_t"), ("buttons", "buttons_t"), ("flow", "flow_t")):
-            if cd.get(key):
+            if cd.get(key) or (key == "messages_t" and key in cd):   # an emptied text stays empty (voice only)
                 init[k] = cd[key]
         if cd.get("reminder_t"):
             init["reminders"] = cd["reminder_t"]
@@ -457,8 +464,9 @@ def rule_test(request, pk):
     if not c:
         messages.error(request, "برای تست، باید حداقل یک نفر قبلاً به این اکانت پیام داده باشد")
         return redirect("rule_edit", pk=pk)
-    from automation.handlers import _queue
-    items = [{"action": "dm", "text": "[تست] " + engine.render(engine.variant(r.messages), c), "extra": {"buttons": r.buttons} if r.buttons else {}}]
+    from automation.handlers import _queue, _voice_items
+    txt = engine.render(engine.variant(r.messages), c)
+    items = ([{"action": "dm", "text": "[تست] " + txt, "extra": {"buttons": r.buttons} if r.buttons else {}}] if txt else []) + _voice_items(r)
     _queue(c, items, Behavior.of(r.account.kind), "dm", True)
     messages.success(request, f"پیام تست برای {c.label()} در صف ارسال قرار گرفت")
     return redirect("rule_edit", pk=pk)
@@ -1164,6 +1172,16 @@ CHAN_FA = {"wa": "واتس‌اپ", "tg": "تلگرام"}
 TPL_TRIGGERS = [("dm", "پیام شامل کلمهٔ کلیدی"), ("welcome", "اولین پیام هر مخاطب"), ("default", "هر پیامی که قالب دیگری نخورد")]
 
 
+def _ids(raw):
+    """JSON list from a hidden field -> ids; anything else is an empty list."""
+    import json as _j
+    try:
+        xs = _j.loads(raw or "[]")
+    except (ValueError, RecursionError):
+        return []
+    return [i for i in (to_int(str(x)) for x in xs) if i] if isinstance(xs, list) else []
+
+
 class ChannelTemplateForm(forms.Form):
     """WhatsApp/Telegram template. The page script fills the hidden fields; every value is re-validated here."""
     name = forms.CharField(label="نام قالب", max_length=80, error_messages={"required": "نام قالب را بنویسید"})
@@ -1171,6 +1189,7 @@ class ChannelTemplateForm(forms.Form):
     keywords_t = forms.CharField(label="کلمات کلیدی", required=False, widget=forms.Textarea(attrs={"rows": 3}))
     messages_t = forms.CharField(required=False, widget=forms.HiddenInput)
     buttons_j = forms.CharField(required=False, widget=forms.HiddenInput)
+    files_j = forms.CharField(required=False, widget=forms.HiddenInput)
     instant = forms.BooleanField(label="فوری (بدون تأخیر انسانی)", required=False)
     active = forms.BooleanField(label="فعال", required=False, initial=True)
     MAX_OPT = 6
@@ -1182,14 +1201,19 @@ class ChannelTemplateForm(forms.Form):
     def clean_messages_t(self):
         """Up to 5 messages sent one after another (stored as one text joined by ---, which the sender splits)."""
         parts = [m.strip() for m in self.cleaned_data["messages_t"].replace("\r", "").replace("\x00", "").split("\n---\n") if m.strip()]
-        if not parts:
-            raise ValidationError("متن پاسخ را بنویسید")
         if len(parts) > 5:
             raise ValidationError("حداکثر ۵ پیام پشت‌سرهم")
         cap = 4000 if self.kind == "tg" else 3000
         if any(len(x) > cap for x in parts):
             raise ValidationError(f"هر پیام حداکثر {cap} حرف است")
-        return ["\n---\n".join(parts)]
+        return ["\n---\n".join(parts)] if parts else []
+
+    def clean_files_j(self):
+        from inbox.files import MAX_PICK, pick
+        ids = _ids(self.cleaned_data["files_j"])
+        if len(ids) > MAX_PICK:
+            raise ValidationError("هر قالب حداکثر ۵ فایل می‌تواند داشته باشد")
+        return [f.pk for f in pick(ids)]
 
     def clean_buttons_j(self):
         """[{title, url?, reply?}] -> (buttons, flow). An option without a link may carry its own reply (sent when it is tapped / its number is sent)."""
@@ -1230,6 +1254,11 @@ class ChannelTemplateForm(forms.Form):
         d = super().clean()
         if d.get("trigger") == "dm" and not _lines(d.get("keywords_t")):
             self.add_error("keywords_t", "برای این حالت حداقل یک کلمهٔ کلیدی لازم است")
+        if not d.get("messages_t") and "messages_t" not in self.errors:
+            if not d.get("files_j"):
+                self.add_error("messages_t", "متن پاسخ را بنویسید یا یک فایل انتخاب کنید")
+            elif (d.get("buttons_j") or ([],))[0]:
+                self.add_error("buttons_j", "دکمه بدون متن ارسال نمی‌شود؛ یک متن بنویسید")
         return d
 
 
@@ -1255,6 +1284,7 @@ def _tpl_page(request, kind, pk=None):
             r = r or Rule(account=acc)
             r.name, r.trigger, r.keywords = d["name"], d["trigger"], _lines(d["keywords_t"]) if d["trigger"] == "dm" else []
             r.messages, (r.buttons, r.flow), r.instant, r.active = d["messages_t"], d["buttons_j"], d["instant"], d["active"]
+            r.files = d["files_j"]
             r.match, r.repeat, r.exclude, r.media_id, r.public_replies, r.require_follow, r.follow_gate = "contains", "once", [], "", [], False, {}
             r.save()
             messages.success(request, "قالب ذخیره شد")
@@ -1272,8 +1302,9 @@ def _tpl_page(request, kind, pk=None):
         opts = [{"title": b["title"], "url": b.get("url", ""), "reply": (r.flow or {}).get(b["title"], {}).get("text", "")} for b in r.buttons]
     else:
         msgs, opts = [""], []
+    from inbox.files import listing
     return render(request, "channel_template.html", {"f": f, "r": r, "kind": kind, "label": CHAN_FA[kind], "base": base, "acc": acc,
-                                                      "data": {"kind": kind, "msgs": msgs, "opts": opts if isinstance(opts, list) else [],
+                                                      "data": {"kind": kind, "files": listing(), "sel": _ids(request.POST.get("files_j")) if f.is_bound else (r.files if r else []), "msgs": msgs, "opts": opts if isinstance(opts, list) else [],
                                                                "page": (acc.username if acc else "") or CHAN_FA[kind]}})
 
 
@@ -1333,6 +1364,8 @@ def telegram_page(request):
     ctx = _channel(request, "tg", "telegram.html")
     if not isinstance(ctx, dict):
         return ctx
+    from inbox.views import unread_counts
+    ctx["p_total"] = {"tg": unread_counts().get(("tg", "dm"), 0)}
     return render(request, "telegram.html", ctx)
 
 

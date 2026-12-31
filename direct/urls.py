@@ -7,7 +7,7 @@ from core.security import ThrottledLogin
 from core.setup import setup
 from channels_ import views as hooks
 from insights import views as ins
-from inbox import views as ibx
+from inbox import files as rfiles, views as ibx
 from crm import views as crm
 
 urlpatterns = [
@@ -63,6 +63,9 @@ urlpatterns = [
     path("telegram/chat/list/", ibx.rows_part, {"wa_page": "tg"}, name="tg_chat_list"),
     path("telegram/chat/<int:pk>/", ibx.page, {"wa_page": "tg"}, name="tg_chat"),
     path("telegram/chat/<int:pk>/messages/", ibx.messages_part, {"wa_page": "tg"}, name="tg_chat_msgs"),
+    path("whatsapp/files/", rfiles.page, {"chan": "wa"}, name="wa_files"),
+    path("telegram/files/", rfiles.page, {"chan": "tg"}, name="tg_files"),
+    path("files/upload/", rfiles.upload, name="file_upload"),
     path("inbox/unread/", ibx.unread_json, name="inbox_unread"),
     path("inbox/", ibx.page, name="inbox"),
     path("inbox/<str:p>/<str:g>/", ibx.page, name="inbox_tab"),

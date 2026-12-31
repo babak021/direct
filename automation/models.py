@@ -28,6 +28,7 @@ class Rule(models.Model):
     flow = models.JSONField(default=dict, blank=True)  # {button title: {text, buttons}} multi-step funnel
     voice = models.FileField("پیام صوتی", upload_to=_voice_path, blank=True)
     voice_s = models.PositiveSmallIntegerField(default=0)
+    files = models.JSONField(default=list, blank=True)  # WhatsApp/Telegram templates: ids of inbox.ReadyFile, sent after the text
     resume_at = models.DateTimeField(null=True, blank=True)  # timer: while off, the campaign turns itself on at this moment
     reminders = models.JSONField(default=list, blank=True)  # <=5 texts: sent once when someone triggers it again
     require_follow = models.BooleanField("فقط برای فالوورها", default=False)
@@ -115,7 +116,7 @@ class Outbound(models.Model):
               ("expired", "منقضی"), ("cancelled", "لغو")]
     contact = models.ForeignKey(Contact, on_delete=models.CASCADE, related_name="outbound")
     run = models.ForeignKey(Run, null=True, blank=True, on_delete=models.SET_NULL)
-    action = models.CharField(max_length=14, default="dm")  # dm | private_reply | public_reply
+    action = models.CharField(max_length=14, default="dm")  # dm | private_reply | public_reply | voice | file
     text = models.TextField(blank=True)
     comment_id = models.CharField(max_length=64, blank=True)
     extra = models.JSONField(default=dict, blank=True)
@@ -132,6 +133,14 @@ class Outbound(models.Model):
 
     class Meta:
         ordering = ["due_at", "seq"]
+
+    def shown(self):
+        """What the panel displays for this row; a file has no text of its own."""
+        if self.text or self.action not in ("voice", "file"):
+            return self.text
+        if self.action == "voice":
+            return "پیام صوتی"
+        return ("عکس: " if self.extra.get("kind") == "image" else "PDF: ") + str(self.extra.get("name", ""))
 
 
 class Backlog(models.Model):

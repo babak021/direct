@@ -60,7 +60,9 @@
         <div class="rec-row" id="recAct" hidden><button type="button" class="btn sm ghost" id="recAgain">ضبط دوباره</button><button type="button" class="btn sm ghost danger" id="recDel">حذف ویس</button></div>
       </div>
       <input type="file" name="voice" id="{{ f.voice.id_for_label }}" accept="audio/*,.m4a,.aac,.mp3,.wav,.ogg,.opus,.mp4,.webm" class="rec-file">
-      <span class="help" id="recHelp">با ضبط یا فایل. بعد از متن ارسال می‌شود. حجم فایل محدودیتی ندارد، فقط مدت آن حداکثر ۲ دقیقه است{% if r and r.voice %} · ویس فعلی {{ r.voice_s|fa }} ثانیه است؛ با ویس جدید جایگزین می‌شود{% endif %}</span>{% for e in f.voice.errors %}<span class="err">{{ e }}</span>{% endfor %}</div></div>
+      <span class="help" id="recHelp">با ضبط یا فایل، حداکثر ۲ دقیقه. همراه متن ارسال می‌شود؛ برای کامنت، اگر گفتگوی شخص باز نباشد اینستاگرام اول فقط متن را می‌پذیرد و ویس بلافاصله بعد از جواب او می‌رود{% if r and r.voice %} · ویس فعلی {{ r.voice_s|fa }} ثانیه است؛ با ویس جدید جایگزین می‌شود{% endif %}</span>{% for e in f.voice.errors %}<span class="err">{{ e }}</span>{% endfor %}
+      <label class="check"><input type="checkbox" id="voiceOnly"> <span>فقط ویس ارسال شود (بدون متن و دکمه)</span></label>
+      {% if r and r.voice %}<label class="check"><input type="checkbox" name="voice_del" {% if f.voice_del.value %}checked{% endif %}> <span>حذف ویس فعلی</span></label>{% endif %}</div></div>
   </section>
   <div id="branches"></div>
   <div class="conn"></div>
@@ -111,6 +113,7 @@
   var SG=INIT.suggest||{},GT=INIT.gate||{ask:[],again:[]};
   var G={on:!!q('require_follow').checked,ask:seed(GT.ask,'ask_follow'),again:seed(GT.again,'again_follow'),profile:GT.profile||'',btn:GT.btn||''};
   function seed(v,k){return (v&&v.length)?v.slice():(SG[k]||['']).slice(0,5)}
+  var VO=document.getElementById('voiceOnly');VO.checked=!!INIT.messages&&!INIT.messages.length;  /* saved without a text */
   var M={messages:seed(INIT.messages,'dm'),public:seed(INIT.public,'reply'),rem:seed(INIT.reminders,'reminder')};
   function node(src){return {text:(src&&src.text)||'',buttons:((src&&src.buttons)||[]).map(function(b){return {title:b.title||'',url:b.url||'',next:null}})}}
   var seen={};
@@ -175,6 +178,8 @@
   function bub(txt,cls){return h('div',{class:'ib '+(cls||'out')},[document.createTextNode(txt)])}
   function sub(s){return (s||'').replace(/\{\{name\}\}/g,'علی').replace(/\{\{username\}\}/g,'ali')}
   function btnsBox(bs,onTap){var w=h('div',{class:'ibtns'});bs.forEach(function(b){var s=h('button',{type:'button',text:b.title||'دکمه'});if(onTap)s.onclick=function(){onTap(b)};w.appendChild(s)});return w}
+  function hasVoice(){var d=q('voice_del');return !!q('voice').files.length||({{ r.voice_s|default:0 }}>0&&!(d&&d.checked))}
+  function voiceMode(){document.getElementById('rootBody').hidden=document.getElementById('branches').hidden=VO.checked;preview()}
   function preview(){
     var body=document.getElementById('pvBody');body.textContent='';
     var c=ctype(),kw=(q('keywords_t').value.split('\n')[0]||'').trim();
@@ -193,10 +198,10 @@
       }
       var txt=M.messages[0]||'';
       var parts=txt.split('\n---\n').filter(function(x){return x.trim()});
-      if(!parts.length)parts=['متن شما اینجا نمایش داده می‌شود'];
+      if(VO.checked)parts=[];else if(!parts.length)parts=['متن شما اینجا نمایش داده می‌شود'];
       parts.forEach(function(p){body.appendChild(bub(sub(p)))});
-      if(q('voice').files.length||{{ r.voice_s|default:0 }})body.appendChild(h('div',{class:'iv'},[h('i'),h('u'),h('small',{text:'ویس'})]));
-      if(root.buttons.length)body.appendChild(btnsBox(root.buttons,function(b){if(b.next){cur=b.next;preview()}}));
+      if(hasVoice())body.appendChild(h('div',{class:'iv'},[h('i'),h('u'),h('small',{text:'ویس'})]));
+      if(root.buttons.length&&!VO.checked)body.appendChild(btnsBox(root.buttons,function(b){if(b.next){cur=b.next;preview()}}));
     }else{
       body.appendChild(bub(sub(cur.text||'…')));
       if(cur.buttons.length)body.appendChild(btnsBox(cur.buttons,function(b){if(b.next){cur=b.next;preview()}}));
@@ -217,7 +222,10 @@
     if(!q('account').value){e.preventDefault();return fail('اکانت را انتخاب کنید',q('account'))}
     if(!F.querySelector('[name=ctype]:checked')){e.preventDefault();return fail('حداقل یکی از پست، استوری یا دایرکت را انتخاب کنید')}
     if(has('direct')&&(has('post')||has('story'))&&!q('keywords_t').value.trim()){e.preventDefault();return fail('کلمه کلیدی را بنویسید، وگرنه به هر دایرکتی جواب داده می‌شود',q('keywords_t'))}
-    if(!M.messages.some(function(x){return x.trim()})){e.preventDefault();return fail('متن دایرکت را بنویسید',document.querySelector('#rootBody textarea'))}
+    if(VO.checked&&!hasVoice()){e.preventDefault();return fail('ویس را ضبط یا انتخاب کنید',document.getElementById('recBtn'))}
+    var noText=!M.messages.some(function(x){return x.trim()});
+    if(!VO.checked&&noText&&!hasVoice()){e.preventDefault();return fail('متن دایرکت را بنویسید یا یک ویس بگذارید',document.querySelector('#rootBody textarea'))}
+    if(!VO.checked&&noText&&root.buttons.some(function(x){return ttl(x.title)})){e.preventDefault();return fail('دکمه بدون متن ارسال نمی‌شود؛ متن بنویسید',document.querySelector('#rootBody textarea'))}
     var titles={},flow=[],dup=null;
     function key(t){return ttl(t).toLowerCase().replace(/[۰-۹]/g,function(c){return '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)}).replace(/[\u200c\u200f]/g,'')}
     (function all(n){n.buttons.forEach(function(b){if(b.url||!ttl(b.title))return;var k=key(b.title);if(titles[k])dup=b.title;titles[k]=1;if(b.next)all(b.next)})})(root);
@@ -231,6 +239,7 @@
     q('buttons_t').value=root.buttons.filter(function(x){return ttl(x.title)}).map(btnLine).join('\n');
     q('flow_t').value=flow.join('\n\n');
     q('reminder_t').value=M.rem.filter(function(x){return x.trim()}).join('\n===\n');
+    if(VO.checked)q('messages_t').value=q('buttons_t').value=q('flow_t').value='';
     var gOn=G.on&&q('account').selectedOptions[0]&&IG.indexOf(+q('account').value)>-1;
     q('require_follow').checked=!!gOn;
     q('gate_ask_t').value=G.ask.filter(function(x){return x.trim()}).join('\n===\n');
@@ -318,7 +327,7 @@
     [].forEach.call(acc.options,function(o){if(!o.value)return;o.hidden=(c!=='direct'&&IG.indexOf(+o.value)<0)});
     showGate();preview();
   }
-  F.addEventListener('change',function(e){if(e.target.name==='ctype'||e.target.name==='trigger')sync();if(e.target.name==='voice')preview()});
+  F.addEventListener('change',function(e){if(e.target.name==='ctype'||e.target.name==='trigger')sync();if(e.target.name==='voice'||e.target.name==='voice_del')preview();if(e.target===VO)voiceMode()});
   F.addEventListener('input',function(e){if(e.target.name==='keywords_t')preview()});
   document.getElementById('pickLoad').onclick=function(){
     var id=acc.value,hp=document.getElementById('pickHelp'),sel=document.getElementById('pickSel');
@@ -331,7 +340,7 @@
     }).catch(function(){hp.textContent='خطا در ارتباط'});
   };
   document.getElementById('pickSel').onchange=function(){q('media_id').value=this.value};
-  render();sync();
+  render();sync();voiceMode();
 })();
 </script>
 {% endblock %}

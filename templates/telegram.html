@@ -2,7 +2,7 @@
 {% block title %}تلگرام{% endblock %}
 {% block content %}
 <div class="top"><div><h1>تلگرام</h1></div></div>
-<nav class="seg tabs camp-sec" style="--sc:#2563EB" aria-label="بخش تلگرام"><a href="/telegram/"><span>گفتگوها</span></a><a href="?tab=reply" class="on" aria-current="page"><span>نحوهٔ پاسخ‌گویی</span></a></nav>
+{% include "_tg_nav.html" %}
 <form method="post" class="g pad replybox">{% csrf_token %}<input type="hidden" name="save" value="mode">
   <h2>پاسخ‌ها چطور ساخته شوند؟</h2>
   <div class="modes">

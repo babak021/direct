@@ -50,10 +50,10 @@ def send(account, chat_id, text, buttons=None):
     return api(account.token(), "sendMessage", chat_id=chat_id, text=text, **extra)
 
 
-def send_voice(account, chat_id, path):
+def _upload(account, chat_id, method, field, path, name):
     try:
         with open(path, "rb") as f:
-            r = requests.post(API.format(account.token(), "sendVoice"), data={"chat_id": chat_id}, files={"voice": f}, timeout=60).json()
+            r = requests.post(API.format(account.token(), method), data={"chat_id": chat_id}, files={field: (name, f)}, timeout=120).json()
     except (requests.RequestException, ValueError) as e:
         if maybe_sent(e):
             raise RuntimeError("تلگرام پاسخ نداد؛ شاید رسیده باشد، دوباره فرستاده نشد") from None
@@ -63,3 +63,13 @@ def send_voice(account, chat_id, path):
             raise Retry(int(r.get("parameters", {}).get("retry_after", 10)))
         raise ValueError(r.get("description", "خطای تلگرام"))
     return r["result"]
+
+
+def send_voice(account, chat_id, path):
+    return _upload(account, chat_id, "sendVoice", "voice", path, "voice.ogg")
+
+
+def send_file(account, chat_id, kind, path, name):
+    if kind == "image":
+        return _upload(account, chat_id, "sendPhoto", "photo", path, "photo" + path[-4:])
+    return _upload(account, chat_id, "sendDocument", "document", path, name + ".pdf")

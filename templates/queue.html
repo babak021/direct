@@ -26,7 +26,7 @@
   {% for o in rows %}
   <tr>
     <td><span class="tag">{{ o.contact.account|badge }}</span> <bdi>{{ o.contact.label }}</bdi></td>
-    <td class="t2" style="max-width:380px">{{ o.text|truncatechars:90 }}{% if o.error %}<br><small style="color:var(--err)">{{ o.error|truncatechars:120 }}</small>{% endif %}</td>
+    <td class="t2" style="max-width:380px">{{ o.shown|truncatechars:90 }}{% if o.error %}<br><small style="color:var(--err)">{{ o.error|truncatechars:120 }}</small>{% endif %}</td>
     <td class="num">{% if o.status == "pending" %}{{ o.due_at|rel }}{% else %}{{ o.due_at|hm }}{% endif %}</td>
     <td>{% if o.status == "pending" %}<span class="tag acc">در صف</span>{% elif o.status == "held" %}<span class="tag warn">نگه‌داشته</span>{% else %}<span class="tag err">{{ o.get_status_display }}</span>{% endif %}</td>
     <td style="white-space:nowrap">

@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% load ui %}
+{% extends "base.html" %}{% load ui static %}
 {% block title %}{% if r %}ویرایش قالب{% else %}قالب جدید{% endif %} {{ label }}{% endblock %}
 {% block content %}
 <form method="post" id="tpl" class="tpl tpl-{{ kind }}" autocomplete="off" novalidate>{% csrf_token %}
@@ -7,6 +7,7 @@
   <ul><li>هر قالب برای هر مخاطب <b>فقط یک‌بار</b> ارسال می‌شود.</li>
   <li>اگر مخاطب بعد از آن دوباره پیام بدهد، یا پیامش به هیچ قالبی نخورد، ربات برای او خاموش می‌شود و گفتگو به <b>نیروی انسانی</b> ارجاع می‌شود (اعلان می‌گیرید و در بخش گفتگوها با شمارنده دیده می‌شود).</li>
   <li>در یک قالب می‌توانید تا ۵ پیام <b>پشت‌سرهم</b> بسازید؛ با فاصلهٔ کوتاه و «در حال نوشتن…» ارسال می‌شوند.</li>
+  <li>ویس، عکس و PDF هم می‌توانید بگذارید؛ هر کدام یک پیام جداست و متن اجباری نیست.</li>
   {% if kind == "tg" %}<li>دکمه‌های بدون لینک پاسخ خودشان را دارند و جزو همین قالب حساب می‌شوند.</li>{% endif %}
   <li>اگر «نحوهٔ پاسخ‌گویی» روی هوش مصنوعی باشد، به‌جای ارجاع، هوش مصنوعی ادامهٔ گفتگو را جواب می‌دهد.</li></ul></div>
 {% if not acc and not r %}<p class="warnbox">{{ label }} هنوز وصل نیست؛ برای ذخیرهٔ قالب اول آن را در <a href="/settings/?tab=connect">تنظیمات ← اتصال‌ها</a> وصل کنید.</p>{% endif %}
@@ -24,7 +25,7 @@
       <div class="field" id="kwBox"><label for="{{ f.keywords_t.id_for_label }}">کلمات کلیدی <small>(هر خط یکی؛ شامل‌بودن کافی است)</small></label>{{ f.keywords_t }}<div class="kwchips" id="kwChips" aria-hidden="true"></div></div>
     </div>
   </section>
-  <section class="node msg"><header><i class="ico">✉</i><b>پیام‌ها</b><small>تا ۵ پیام پشت‌سرهم</small></header>
+  <section class="node msg"><header><i class="ico">✉</i><b>متن‌ها</b><small>اختیاری؛ تا ۵ پیام پشت‌سرهم</small></header>
     <div class="body">
       <div id="vars"></div>
       <div class="tpl-tools"><button type="button" class="btn sm ghost" id="addVar">+ پیام بعدی</button>
@@ -33,6 +34,10 @@
       {{ f.messages_t }}
     </div>
   </section>
+  <section class="node pub"><header><i class="ico">📎</i><b>ویس، عکس و PDF</b><small>اختیاری؛ حداکثر ۵</small></header>
+    <div class="body"><p class="help" style="margin-top:0">روی فایل بزنید تا انتخاب شود. به همین ترتیب و بعد از متن ارسال می‌شوند؛ اگر متنی ننویسید فقط فایل‌ها می‌روند.</p>
+      <div id="tplFiles"></div>{{ f.files_j }}</div>
+  </section>
   {% if kind == "tg" %}
   <section class="node step"><header><i class="ico">▦</i><b>دکمه‌ها</b><small>اختیاری؛ حداکثر ۶</small></header>
     <div class="body"><div id="btns"></div>
@@ -40,7 +45,7 @@
       <p class="help">دکمهٔ لینک‌دار صفحه را باز می‌کند. دکمهٔ بدون لینک با زدنش «پاسخ این دکمه» را می‌فرستد.</p>
       {{ f.buttons_j }}</div>
   </section>
-  {% else %}<input type="hidden" name="buttons_j" value="[]"><p class="help tpl-note">واتس‌اپ شخصی دکمه نمایش نمی‌دهد؛ قالب واتس‌اپ فقط متن است. برای لینک، آن را داخل متن بنویسید.</p>{% endif %}
+  {% else %}<input type="hidden" name="buttons_j" value="[]"><p class="help tpl-note">واتس‌اپ شخصی دکمه نمایش نمی‌دهد. برای لینک، آن را داخل متن بنویسید.</p>{% endif %}
   <section class="node rem"><header><i class="ico">⏱</i><b>زمان ارسال</b></header>
     <div class="body"><label class="check">{{ f.instant }} <span>{{ f.instant.label }}</span></label>
       <p class="help">در حالت عادی، پاسخ با تأخیر و «در حال نوشتن…» مثل یک انسان ارسال می‌شود.</p></div>
@@ -67,9 +72,10 @@
 </form>
 {% if r %}<form method="post" id="delf" onsubmit="return confirm('قالب «{{ r.name|escapejs }}» حذف شود؟')">{% csrf_token %}<input type="hidden" name="act" value="delete"></form>{% endif %}
 {{ data|json_script:"tplData" }}
+<script src="{% static 'js/files.js' %}"></script>
 {% verbatim %}<script>(function(){
 var D=JSON.parse(document.getElementById("tplData").textContent),TG=D.kind==="tg",F=document.getElementById("tpl"),
-msgs=(D.msgs&&D.msgs.length?D.msgs:[""]).slice(0,5),opts=(D.opts||[]).slice(0,6),vi=0,tapped=null,
+msgs=(D.msgs&&D.msgs.length?D.msgs:[""]).slice(0,5),opts=(D.opts||[]).slice(0,6),vi=0,tapped=null,picked=[],P=null,
 $=function(s){return document.querySelector(s)},h=function(t,a,k){var e=document.createElement(t);for(var x in a||{})x==="text"?e.textContent=a[x]:e.setAttribute(x,a[x]);(k||[]).forEach(function(c){e.appendChild(c)});return e},
 FA="۰۱۲۳۴۵۶۷۸۹",fa=function(n){return String(n).replace(/\d/g,function(d){return FA[d]})},CAP=TG?4000:3000,last=null;
 function sub(t){return t.replace(/\{\{name\}\}/g,"مریم").replace(/\{\{username\}\}/g,"@maryam")}
@@ -96,10 +102,11 @@ function trig(){return(F.querySelector("[name=trigger]:checked")||{}).value}
 function kws(){return F.keywords_t.value.split("\n").map(function(x){return x.trim()}).filter(Boolean)}
 function pv(){var b=$("#pv");b.textContent="";var t=trig(),k=kws();
   b.appendChild(h("div",{class:"ch-in",text:t==="dm"?(k.length?"سلام، "+k[0]+" چنده؟":"…پیامی با کلمهٔ کلیدی"):t==="welcome"?"سلام":"یه سؤال داشتم"}));
-  var list=msgs.map(function(x){return sub(x.trim())}).filter(Boolean);if(!list.length)list=["متن پیام اینجا دیده می‌شود"];
+  var list=msgs.map(function(x){return sub(x.trim())}).filter(Boolean);if(!list.length&&!picked.length)list=["متن پیام اینجا دیده می‌شود"];
   list.forEach(function(m,i){var bub=h("div",{class:"ch-out"},[document.createTextNode(m)]);bub.appendChild(h("small",{class:"ch-t",text:"۹:۴"+fa(2+i)+(TG?"":"  ✓✓")}));b.appendChild(bub)});
   var vis=opts.filter(function(o){return (o.title||"").trim()});
   if(TG&&vis.length){var kb=h("div",{class:"ch-kb"});vis.forEach(function(o){var x=h("button",{type:"button"});x.textContent=o.title+(o.url?" ↗":"");x.onclick=function(){if(!o.url){tapped=o;pv()}};kb.appendChild(x)});b.appendChild(kb)}
+  picked.forEach(function(x){var u=h("div",{class:"ch-out ch-file"},[x.kind==="image"?h("img",{src:x.url,alt:x.name}):h("span",{text:x.kind==="voice"?"▶ ویس · "+fa(x.s)+" ثانیه":"📄 "+x.name+".pdf"})]);b.appendChild(u)});
   if(tapped&&TG){b.appendChild(h("div",{class:"ch-in",text:tapped.title}));b.appendChild(h("div",{class:"ch-out",text:sub(tapped.reply||"(برای این دکمه پاسخی ننوشته‌اید)")}))}
   b.appendChild(h("div",{class:"ch-in",text:"ممنون، یه سؤال دیگه…"}));b.appendChild(h("div",{class:"ch-sys",text:"ربات متوقف شد · ارجاع به پشتیبان انسانی"}));
   b.scrollTop=b.scrollHeight}
@@ -108,8 +115,10 @@ function kwUI(){$("#kwBox").hidden=trig()!=="dm";var c=$("#kwChips");c.textConte
 F.addEventListener("change",function(e){if(e.target.name==="trigger"){kwUI();pv()}});F.keywords_t.addEventListener("input",function(){kwUI();pv()});
 F.addEventListener("submit",function(e){var err=$("#formErr"),bad="";F.messages_t.value=msgs.map(function(x){return x.trim()}).filter(Boolean).join("\n---\n");
   if(TG)F.buttons_j.value=JSON.stringify(opts.filter(function(o){return (o.title||"").trim()}));
-  if(!F.name.value.trim())bad="نام قالب را بنویسید";else if(trig()==="dm"&&!kws().length)bad="حداقل یک کلمهٔ کلیدی بنویسید";else if(!F.messages_t.value)bad="متن پاسخ را بنویسید";
+  if(!F.name.value.trim())bad="نام قالب را بنویسید";else if(trig()==="dm"&&!kws().length)bad="حداقل یک کلمهٔ کلیدی بنویسید";else if(P.busy())bad="آپلود یا ضبط هنوز تمام نشده است";else if(!F.messages_t.value&&!picked.length)bad="متن پاسخ را بنویسید یا یک فایل انتخاب کنید";
+  else if(TG&&!F.messages_t.value&&F.buttons_j.value!=="[]")bad="دکمه بدون متن ارسال نمی‌شود؛ یک متن بنویسید";
   else if(TG&&opts.some(function(o){return o.url&&!/^https?:\/\//.test(o.url)}))bad="لینک دکمه باید با http یا https شروع شود";
   if(bad){e.preventDefault();err.textContent=bad;err.hidden=false;err.scrollIntoView({block:"center"})}});
+P=dpFiles({box:$("#tplFiles"),files:D.files,selected:D.sel,max:5,onChange:function(ids,fs){picked=fs;F.files_j.value=JSON.stringify(ids);pv()}});
 vars();btns();kwUI();pv()})()</script>{% endverbatim %}
 {% endblock %}

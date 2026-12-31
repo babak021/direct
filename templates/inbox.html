@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% load ui %}
+{% extends "base.html" %}{% load ui static %}
 {% block title %}{% if wa_page %}{% if p == "tg" %}تلگرام{% else %}واتس‌اپ{% endif %}{% else %}صندوق پیام{% endif %}{% endblock %}
 {% block content %}
 {% if wa_page %}{% if p == "tg" %}<div class="top"><div><h1>تلگرام</h1></div></div>
@@ -24,11 +24,18 @@
     <form method="post" class="ix-compose" id="ixForm">{% csrf_token %}<input type="hidden" name="act" value="reply">
       {% if g == "comment" %}<div class="ix-mode" role="radiogroup" aria-label="نوع پاسخ"><label><input type="radio" name="mode" value="public" checked><span>پاسخ عمومی زیر کامنت</span></label><label><input type="radio" name="mode" value="private"><span>پیام خصوصی در دایرکت</span></label><small class="ix-hint" id="ixHint">همه زیر پست می‌بینند</small></div>
         {% if last_comment %}<input type="hidden" name="comment_id" value="{{ last_comment.comment_id }}"><p class="ix-target"><b>پاسخ به این کامنت:</b> <bdi dir="auto">{{ last_comment.text|truncatechars:90 }}</bdi></p>{% else %}<p class="ix-note warn">کامنتی برای پاسخ‌دادن نیست.</p>{% endif %}{% endif %}
-      <div class="row"><textarea name="text" maxlength="1000" rows="1" required placeholder="{% if g == 'comment' %}پاسخ به آخرین کامنت…{% else %}پاسخ دستی (ربات برای این گفتگو متوقف می‌شود)…{% endif %}" aria-label="متن پاسخ"></textarea><button class="btn pr ix-send">{% if g == "comment" %}ارسال زیر کامنت{% else %}ارسال{% endif %}</button></div>
+      {% if g != "comment" %}<div id="ixFiles" class="ix-files" hidden></div><div id="ixPicked" hidden></div>{% endif %}
+      <div class="row">{% if g != "comment" %}<button type="button" class="btn ghost ix-clip" id="ixClip" aria-expanded="false" aria-controls="ixFiles">فایل<b class="num" hidden></b></button>{% endif %}<textarea name="text" maxlength="1000" rows="1" required placeholder="{% if g == 'comment' %}پاسخ به آخرین کامنت…{% else %}پاسخ دستی (ربات برای این گفتگو متوقف می‌شود)…{% endif %}" aria-label="متن پاسخ"></textarea><button class="btn pr ix-send">{% if g == "comment" %}ارسال زیر کامنت{% else %}ارسال{% endif %}</button></div>
     </form>
     {% else %}<div class="ix-empty"><svg viewBox="0 0 24 24"><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5.5 5h13L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z"/></svg><b>یک گفتگو را انتخاب کنید</b><span>پاسخ دستی شما بلافاصله و بدون تأخیر انسانی ارسال می‌شود.</span></div>{% endif %}
   </section>
 </div>
 <script>(function(){var m=document.getElementById('ixMsgs');if(m){m.scrollTop=m.scrollHeight;document.body.addEventListener('htmx:afterSwap',function(e){if(e.target===m){var n=m.scrollHeight-m.scrollTop-m.clientHeight<140;if(n)m.scrollTop=m.scrollHeight}})}
-var f=document.getElementById('ixForm');if(f){f.querySelectorAll('[name=mode]').forEach(function(r){r.addEventListener('change',function(){var h=document.getElementById('ixHint'),b=f.querySelector('.btn.pr');if(h)h.textContent=r.value==='private'?'فقط خود فرد در دایرکت می‌بیند':'همه زیر پست می‌بینند';if(b)b.textContent=r.value==='private'?'ارسال در دایرکت':'ارسال زیر کامنت'})});var t=f.querySelector('textarea');f.addEventListener('submit',function(e){if(f.dataset.sent)e.preventDefault();f.dataset.sent=1});addEventListener('pageshow',function(){delete f.dataset.sent});t.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(t.value.trim()&&!e.repeat)f.requestSubmit()}});t.addEventListener('input',function(){t.style.height='auto';t.style.height=Math.min(t.scrollHeight,140)+'px'})}})()</script>
+var f=document.getElementById('ixForm');if(f){f.querySelectorAll('[name=mode]').forEach(function(r){r.addEventListener('change',function(){var h=document.getElementById('ixHint'),b=f.querySelector('.btn.pr');if(h)h.textContent=r.value==='private'?'فقط خود فرد در دایرکت می‌بیند':'همه زیر پست می‌بینند';if(b)b.textContent=r.value==='private'?'ارسال در دایرکت':'ارسال زیر کامنت'})});var t=f.querySelector('textarea');f.addEventListener('submit',function(e){if(f.dataset.sent)e.preventDefault();f.dataset.sent=1});addEventListener('pageshow',function(){delete f.dataset.sent});t.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if((t.value.trim()||!t.required)&&!e.repeat)f.requestSubmit()}});t.addEventListener('input',function(){t.style.height='auto';t.style.height=Math.min(t.scrollHeight,140)+'px'})}})()</script>
+{% if c and g != "comment" %}{{ files|json_script:"ixData" }}<script src="{% static 'js/files.js' %}"></script>
+<script>(function(){var f=document.getElementById('ixForm'),t=f.querySelector('textarea'),box=document.getElementById('ixFiles'),b=document.getElementById('ixClip'),n=b.querySelector('b'),pk=document.getElementById('ixPicked');
+var p=dpFiles({box:box,files:JSON.parse(document.getElementById('ixData').textContent),max:5,onChange:function(ids){pk.textContent='';ids.forEach(function(i){var x=document.createElement('input');x.type='hidden';x.name='file';x.value=i;pk.appendChild(x)});
+t.required=!ids.length;n.hidden=!ids.length;n.textContent=String(ids.length).replace(/\d/g,function(d){return '۰۱۲۳۴۵۶۷۸۹'[d]})}});
+b.onclick=function(){box.hidden=!box.hidden;b.setAttribute('aria-expanded',String(!box.hidden))};
+f.addEventListener('submit',function(e){if(p.busy()){e.preventDefault();delete f.dataset.sent}})})()</script>{% endif %}
 {% endblock %}

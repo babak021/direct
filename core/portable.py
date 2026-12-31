@@ -40,7 +40,7 @@ def export(rules):
               "media_id": r.media_id, "public_replies": r.public_replies, "messages": r.messages, "attachment_url": r.attachment_url,
               "buttons": r.buttons, "flow": r.flow, "reminders": r.reminders, "require_follow": r.require_follow,
               "follow_gate": {k: v for k, v in (r.follow_gate or {}).items() if k != "verified"}, "instant": r.instant, "active": r.active,
-              "voice_m4a": _voice_b64(r)} for r in rules]
+              "voice_m4a": _voice_b64(r), "files": len(r.files)} for r in rules]
     return {"format": FORMAT, "version": VERSION, "exported": timezone.now().isoformat(), "campaigns": items}
 
 
@@ -106,8 +106,8 @@ def clean_item(raw, accs):
         raise ValueError("این نوع کمپین فقط برای اینستاگرام است")
     buttons = _buttons(raw.get("buttons", []))
     msgs = _texts(raw.get("messages"), "متن دایرکت", 640 if buttons else 1000)
-    if not msgs:
-        raise ValueError("متن دایرکت ندارد")
+    if not msgs and not raw.get("voice_m4a") and not raw.get("files"):
+        raise ValueError("متن، ویس یا فایل ندارد")
     flow = raw.get("flow", {})
     if not isinstance(flow, dict) or len(flow) > 20:
         raise ValueError("مراحل نامعتبر است")
@@ -198,5 +198,10 @@ def import_rules(data, active=False):
             note = _attach_voice(r, vb)
             if note:
                 res["notes"].append(f"«{r.name}»: {note}")
+        if raw.get("files"):   # ponytail: the ready-file library travels with the full server backup, not with this small export
+            res["notes"].append(f"«{r.name}»: فایل‌های آماده همراه خروجی کمپین منتقل نمی‌شوند؛ دوباره انتخابشان کنید")
+        if r.active and not r.messages and not r.voice:   # nothing left to send
+            r.active = False
+            r.save(update_fields=["active"])
         res["added"] += 1
     return res

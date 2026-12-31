@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% load ui static %}
+{% block title %}فایل‌های آماده{% endblock %}
+{% block content %}
+<div class="top"><div><h1>{% if p == "tg" %}تلگرام{% else %}واتس‌اپ{% endif %}</h1></div></div>
+{% if p == "tg" %}{% include "_tg_nav.html" %}{% else %}{% include "_wa_nav.html" %}{% endif %}
+<section class="g pad">
+  <h2>فایل‌های آماده</h2>
+  <p class="help">ویس، عکس و PDF را یک‌بار اینجا بگذارید؛ بعد در قالب‌ها و پاسخ دستی انتخابشان کنید. این فضا بین واتس‌اپ، تلگرام و دایرکت مشترک است. ویس تا ۲ دقیقه، عکس تا ۸ و PDF تا ۱۵ مگابایت.</p>
+  {% csrf_token %}<div id="rfBox"></div>
+</section>
+<section class="g pad rf-lib">
+  {% for f in files %}
+  <article class="rf-row">
+    {% if f.kind == "image" %}<a href="{{ f.url }}" target="_blank" rel="noopener"><img src="{{ f.url }}" alt="{{ f.name }}" loading="lazy"></a>
+    {% elif f.kind == "pdf" %}<a class="rf-ico k-pdf" href="{{ f.url }}" target="_blank" rel="noopener" aria-label="باز کردن {{ f.name }}">PDF</a>
+    {% else %}<span class="rf-ico k-voice">{{ f.meta.s|fa }} ثانیه</span>{% endif %}
+    <form method="post" class="rf-ren">{% csrf_token %}<input type="hidden" name="id" value="{{ f.pk }}"><input type="hidden" name="act" value="rename">
+      <input type="text" name="name" value="{{ f.name }}" maxlength="100" required dir="auto" aria-label="نام فایل"><button class="btn sm">ذخیرهٔ نام</button></form>
+    {% if f.kind == "voice" %}<audio controls preload="none" src="{{ f.url }}"></audio>{% endif %}
+    <form method="post" onsubmit="return confirm('این فایل حذف شود؟')">{% csrf_token %}<input type="hidden" name="id" value="{{ f.pk }}"><input type="hidden" name="act" value="delete"><button class="btn sm ghost danger">حذف</button></form>
+  </article>
+  {% empty %}<div class="empty">هنوز فایلی اضافه نکرده‌اید</div>{% endfor %}
+</section>
+<script src="{% static 'js/files.js' %}"></script>
+<script>(function(){var on=document.querySelector('.tabs .on');if(on)on.scrollIntoView({inline:'center',block:'nearest'});var t,p=dpFiles({box:document.getElementById('rfBox'),list:false,onUpload:function(){clearInterval(t);t=setInterval(function(){if(!p.busy()){clearInterval(t);location.reload()}},400)}})})()</script>
+{% endblock %}

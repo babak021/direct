@@ -120,8 +120,9 @@ def send_dm(account_id, conversation_id, text, buttons=None, attachment=None, ta
         b["buttons"] = _buttons(buttons)
     if attachment:
         b["attachmentUrl"] = attachment
-        if attachment.endswith(".m4a"):
-            b["attachmentType"] = "audio"
+        kind = {".m4a": "audio", ".jpg": "image", ".png": "image", ".pdf": "file"}.get(attachment[-4:].lower())
+        if kind:
+            b["attachmentType"] = kind
     if tag:
         b["messageTag"] = tag
     return call("POST", "/messages", json=b, idem=idem)

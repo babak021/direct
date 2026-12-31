@@ -182,8 +182,16 @@ async function open () {
 const digest = v => createHash('sha256').update(String(v || '')).digest()
 export const same = (a, b) => timingSafeEqual(digest(a), digest(b))   // constant time, any length
 
-function body (req) {
-  return new Promise(resolve => { let d = ''; req.on('data', c => { d += c; if (d.length > 3e6) { req.destroy(); resolve({}) } }); req.on('end', () => { try { const j = JSON.parse(d || '{}'); resolve(j && typeof j === 'object' ? j : {}) } catch { resolve({}) } }) })
+// a ready photo or PDF -> Baileys message content
+export function fileContent (b) {
+  const data = Buffer.from(String(b.b64 || ''), 'base64')
+  if (!data.length) throw new Error('empty file')
+  if (b.kind === 'pdf') return { document: data, mimetype: 'application/pdf', fileName: `${String(b.name || 'file')}.pdf` }
+  return { image: data, mimetype: b.mime === 'image/png' ? 'image/png' : 'image/jpeg', ...(b.w && b.h ? { width: Number(b.w), height: Number(b.h) } : {}), ...(b.thumb ? { jpegThumbnail: String(b.thumb) } : {}) }
+}
+
+function body (req, max = 3e6) {
+  return new Promise(resolve => { let d = ''; req.on('data', c => { d += c; if (d.length > max) { req.destroy(); resolve({}) } }); req.on('end', () => { try { const j = JSON.parse(d || '{}'); resolve(j && typeof j === 'object' ? j : {}) } catch { resolve({}) } }) })
 }
 
 export const server = http.createServer(async (req, res) => {
@@ -193,7 +201,7 @@ export const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/status') return send(200, { status: state.status, me: state.me })
     if (req.method === 'GET' && req.url === '/qr') return send(200, { dataUrl: state.qr })
     if (req.method !== 'POST') return send(404, {})
-    const b = await body(req)
+    const b = await body(req, req.url === '/send-file' ? 22e6 : undefined)   // a 15 MB file in base64
     if (state.status !== 'open' && req.url !== '/logout' && req.url !== '/reconnect') return send(503, { error: 'not connected' })
     if (req.url === '/read') { await sock.readMessages([{ remoteJid: b.jid, id: b.id, fromMe: false }]); return send(200, {}) }
     if (req.url === '/typing') {
@@ -205,6 +213,7 @@ export const server = http.createServer(async (req, res) => {
     }
     if (req.url === '/send') { const r = await sock.sendMessage(b.jid, { text: String(b.text || '') }); return send(200, { id: r?.key?.id }) }
     if (req.url === '/send-voice') { const r = await sock.sendMessage(b.jid, { audio: Buffer.from(String(b.b64 || ''), 'base64'), mimetype: 'audio/ogg; codecs=opus', ptt: true }); return send(200, { id: r?.key?.id }) }
+    if (req.url === '/send-file') { const r = await sock.sendMessage(b.jid, fileContent(b)); return send(200, { id: r?.key?.id }) }
     if (req.url === '/reconnect') { const old = sock; sock = null; try { old?.ev.removeAllListeners(); await old?.logout() } catch {} try { old?.end(undefined) } catch {} fs.rmSync(AUTH, { recursive: true, force: true }); state.status = 'connecting'; state.qr = null; state.me = null; fails = 0; clearTimeout(timer); timer = setTimeout(start, 500); return send(200, {}) }
     if (req.url === '/logout') { await sock?.logout().catch(() => {}); fs.rmSync(AUTH, { recursive: true, force: true }); state.status = 'connecting'; state.me = null; fails = 0; clearTimeout(timer); timer = setTimeout(start, 1000); return send(200, {}) }
     return send(404, {})

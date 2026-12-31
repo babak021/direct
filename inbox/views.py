@@ -16,7 +16,7 @@ from .models import ReadMark, WaMsg
 PLATFORMS = [("ig", "اینستاگرام"), ("wa", "واتس‌اپ"), ("tg", "تلگرام")]
 GROUPS = {"dm": ("دایرکت", ("dm",)), "story": ("استوری", ("story_reply", "story_mention")), "comment": ("کامنت", ("comment", "live"))}
 KIND_FA = {"dm": "پیام", "comment": "کامنت", "live": "کامنت لایو", "story_reply": "ریپلای استوری", "story_mention": "منشن استوری"}
-OUT_FA = {"public_reply": "پاسخ زیر کامنت", "private_reply": "پیام خصوصی به کامنت", "voice": "پیام صوتی"}
+OUT_FA = {"public_reply": "پاسخ زیر کامنت", "private_reply": "پیام خصوصی به کامنت", "voice": "پیام صوتی", "file": "فایل"}
 TRIGGER_GROUP = {"story_reply": "story", "story_mention": "story", "comment": "comment", "live": "comment"}
 EPOCH = dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)
 MAX_LEN = 1000
@@ -101,7 +101,7 @@ def _mirror_thread(c):
         items.append({"d": "out" if m.mine else "in", "t": m.at, "text": text, "label": VIA_FA.get(m.via, "") if m.mine else "استوری" if m.kind == "story" else "", "cid": "", "st": "sent" if m.mine else "",
                       "tick": m.status if m.mine and c.account.kind == "wa" else 0, "edited": m.edited and not m.deleted, "gone": m.deleted})
     for o in c.outbound.exclude(status__in=("cancelled", "sent")).exclude(action="public_reply"):  # sent ones already arrive from the app itself
-        items.append({"d": "out", "t": o.sent_at or o.due_at, "text": o.text or ("پیام صوتی" if o.action == "voice" else ""), "cid": "",
+        items.append({"d": "out", "t": o.sent_at or o.due_at, "text": o.shown(), "cid": "",
                       "label": "دستی" if o.manual else "ربات", "st": o.status, "err": o.error if o.status == "failed" else ""})
     items.sort(key=lambda x: x["t"])
     prev = None
@@ -142,7 +142,7 @@ def _thread(c, g):
     for o in c.outbound.exclude(status="cancelled").select_related("run__rule").order_by("-due_at")[:THREAD_MAX]:
         if c.account.kind == "ig" and _out_group(o) != g:
             continue
-        items.append({"d": "out", "t": o.sent_at or o.due_at, "text": o.text or ("پیام صوتی" if o.action == "voice" else ""), "cid": "",
+        items.append({"d": "out", "t": o.sent_at or o.due_at, "text": o.shown(), "cid": "",
                       "label": OUT_FA.get(o.action) or ("دستی" if o.manual else "خودکار"), "st": o.status, "err": o.error if o.status == "failed" else ""})
     items.sort(key=lambda x: x["t"])
     prev = None
@@ -171,8 +171,10 @@ def _handle_post(request, c, p, g):
     if act != "reply":
         return
     text = request.POST.get("text", "").strip()
-    if not text:
-        return messages.error(request, "متن پاسخ خالی است")
+    from .files import MAX_PICK, pick
+    files = [] if g == "comment" else pick(request.POST.getlist("file")[:MAX_PICK])
+    if not text and not files:
+        return messages.error(request, "متن بنویسید یا یک فایل انتخاب کنید")
     if len(text) > MAX_LEN:
         return messages.error(request, f"پاسخ حداکثر {MAX_LEN} حرف می‌تواند باشد")
     action, cid = "dm", ""
@@ -187,7 +189,10 @@ def _handle_post(request, c, p, g):
     from core.views import _twice
     if _twice(request, f"reply:{c.pk}"):
         return
-    Outbound.objects.create(contact=c, action=action, text=text, comment_id=cid, extra={"tab": g}, manual=True, due_at=timezone.now())
+    items = ([{"action": action, "text": text, "comment_id": cid, "extra": {}}] if text else []) + [f.item() for f in files]
+    now = timezone.now()
+    for i, it in enumerate(items):
+        Outbound.objects.create(contact=c, **{**it, "extra": {**it["extra"], "tab": g}}, seq=i, manual=True, due_at=now)
     c.outbound.filter(status__in=["pending", "held"], manual=False).update(status="cancelled")
 
 
@@ -267,6 +272,9 @@ def page(request, p="ig", g="dm", pk=None, wa_page=False):
     if wa_page:
         ctx.update(tab="chats", wa_down=_wa_down() if p == "wa" else False)
     if c:
+        if g != "comment":
+            from .files import listing
+            ctx["files"] = listing()
         ctx.update(thread=_thread(c, g), last_comment=(c.inbound.filter(kind__in=GROUPS["comment"][1]).exclude(comment_id="").order_by("-created").first() if g == "comment" else None))
         if p == "ig" and g != "comment":
             left = (c.last_inbound + dt.timedelta(hours=24) - timezone.now()) if c.last_inbound else dt.timedelta(0)

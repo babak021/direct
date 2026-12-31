@@ -30,7 +30,7 @@
     {% for o in recent %}
       <div class="row">
         <span class="av">{{ o.contact.account|badge }}</span>
-        <div class="main"><bdi>{{ o.contact.label }}</bdi><small>{{ o.text|truncatechars:80 }}</small></div>
+        <div class="main"><bdi>{{ o.contact.label }}</bdi><small>{{ o.shown|truncatechars:80 }}</small></div>
         {% if o.status == "sent" %}<span class="tag ok">ارسال شد · {{ o.sent_at|rel }}</span>
         {% elif o.status == "pending" %}<span class="tag acc">{{ o.due_at|rel }}</span>
         {% elif o.status == "held" %}<span class="tag warn">نگه‌داشته</span>

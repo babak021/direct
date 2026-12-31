@@ -82,3 +82,12 @@ test('secret compare is constant-time and exact', async () => {
   const { same } = await import('./index.js')
   assert.ok(same('abc', 'abc')); assert.ok(!same('abc', 'abd')); assert.ok(!same(undefined, 'abc')); assert.ok(!same('ab', 'abc'))
 })
+test('a ready file becomes its own message, without any text', async () => {
+  const { fileContent } = await import('./index.js')
+  const b64 = Buffer.from('abc').toString('base64')
+  const pdf = fileContent({ kind: 'pdf', name: 'لیست قیمت', b64 })
+  assert.equal(pdf.fileName, 'لیست قیمت.pdf'); assert.equal(pdf.document.toString(), 'abc')
+  const img = fileContent({ kind: 'image', mime: 'image/png', w: 10, h: 20, thumb: 'eA==', b64 })
+  assert.deepEqual([img.mimetype, img.width, img.height, img.jpegThumbnail, img.caption], ['image/png', 10, 20, 'eA==', undefined])
+  assert.throws(() => fileContent({ kind: 'pdf', b64: '' }))
+})

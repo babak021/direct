@@ -311,9 +311,13 @@ def think(p):
                    b, kind, False)
             continue
         rule = engine.pick(rules, kind, text, media_id)
+        chat = c.account.kind in ("tg", "wa")
+        got = c.state.get("tpl_sent") or []   # names, kept on the contact: a template that was deleted and made again is not sent twice either
+        if rule and chat and Setting.get(f"mode_{c.account.kind}") == "ai" and (rule.name in got or _repeat_blocked(rule, c)):
+            rule = None   # the model answers instead; a WhatsApp/Telegram template never comes back, not even as a reminder
         if kind in ("dm", "welcome") and c.account.kind in ("tg", "wa") and Setting.get(f"mode_{c.account.kind}") != "ai":
             # template mode: a template is sent ONCE per person; any later message (or one no template covers) goes to a human
-            if not rule or Run.objects.filter(contact=c, rule__account=c.account).exists():
+            if not rule or got or Run.objects.filter(contact=c, rule__account=c.account).exists():
                 _handoff(c, text)
                 continue
         if not rule and kind in ("dm", "welcome") and c.account.kind in ("tg", "wa") and Setting.get(f"mode_{c.account.kind}") == "ai":
@@ -333,31 +337,22 @@ def think(p):
                 run = Run.objects.create(rule=rule, contact=c, event_id=ev_id)
         except IntegrityError:
             continue
+        if chat:
+            c.state["tpl_sent"] = [*got, rule.name]
+            c.save(update_fields=["state"])
         if rule.require_follow and c.account.kind == "ig":
             if _gate_first(c, rule, b, kind, comment_id, run):
                 continue
         msg = engine.render(engine.variant(rule.messages), c)
         items = []
         if kind in ("comment", "live") and c.account.kind == "ig":
-            if msg:
+            if msg or rule.voice:
                 items += comment_items(rule, c, msg, comment_id)
             pub = engine.variant(rule.public_replies)
             if pub:
                 items.append({"action": "public_reply", "text": engine.render(pub, c), "comment_id": comment_id})
         else:
-            parts = [x.strip() for x in msg.split("\n---\n") if x.strip()]
-            for i, part in enumerate(parts):
-                extra = {}
-                if i == len(parts) - 1:
-                    if rule.buttons:
-                        extra["buttons"] = rule.buttons
-                    if rule.attachment_url:
-                        extra["attachment"] = rule.attachment_url
-                items.append({"action": "dm", "text": part, "extra": extra})
-            if rule.buttons and rule.flow:
-                c.state.update(flow_rule=rule.id, flow_btns=[b["title"] for b in rule.buttons])
-                c.save(update_fields=["state"])
-            items += _voice_items(rule)
+            items = _content_items(rule, c, msg)
         if items:
             _queue(c, items, b, kind, rule.instant, run)
             Rule.objects.filter(pk=rule.pk).update(hits=F("hits") + 1)
@@ -367,15 +362,39 @@ def _voice_items(rule):
     return [{"action": "voice", "text": "", "extra": {"voice": rule.voice_stem()}}] if rule.voice else []
 
 
+def _content_items(rule, c, msg):
+    """Everything a campaign or template sends in a chat: texts, then voice, then files. Each part stands alone; none needs a text."""
+    items = [{"action": "dm", "text": x.strip(), "extra": {}} for x in msg.split("\n---\n") if x.strip()]
+    if items:
+        if rule.buttons:
+            items[-1]["extra"]["buttons"] = rule.buttons
+        if rule.attachment_url:
+            items[-1]["extra"]["attachment"] = rule.attachment_url
+        if rule.buttons and rule.flow:
+            c.state.update(flow_rule=rule.id, flow_btns=[b["title"] for b in rule.buttons])
+            c.save(update_fields=["state"])
+    items += _voice_items(rule)
+    if rule.files:
+        from inbox.files import pick
+        items += [f.item() for f in pick(rule.files)]
+    return items
+
+
 def comment_items(rule, c, msg, comment_id):
     """The DM part of a comment answer. Instagram allows ONE text message per comment, so a voice can follow at once only if the
-    person's 24-hour chat window is open; otherwise the text says so and the voice goes out the moment they write back."""
+    person's 24-hour chat window is open; otherwise the text says so and the voice goes out the moment they write back.
+    A voice-only campaign sends no text at all in an open chat; to a stranger that one line is the whole first message."""
     talk = bool(c.conversation_id) and engine.window_open(c)
+    if talk and not msg:
+        for k in ("links_rule", "voice_rule"):
+            c.state.pop(k, None)
+        c.save(update_fields=["state"])
+        return _voice_items(rule)
     wait = bool(rule.voice) and not talk
     note = "\n\n🎧 برای دریافت پیام صوتی، یک پیام بفرستید" if wait else ""
     if len(msg) + len(note) > (640 if rule.buttons else 1000):
         note = ""
-    text, extra, owed = _comment_dm(rule, c, msg + note)
+    text, extra, owed = _comment_dm(rule, c, (msg + note).strip())
     if rule.buttons:
         c.state.update(flow_rule=rule.id, flow_btns=[x["title"] for x in rule.buttons])
     for k, on in (("links_rule", owed), ("voice_rule", wait)):
@@ -457,20 +476,7 @@ def _gate_tap(c, rule, b, ev_id):
     c.state.pop("gate_rule", None)
     c.save(update_fields=["state"])
     msg = engine.render(engine.variant(rule.messages), c)
-    parts = [x.strip() for x in msg.split("\n---\n") if x.strip()]
-    items = []
-    for i, part in enumerate(parts):
-        extra = {}
-        if i == len(parts) - 1:
-            if rule.buttons:
-                extra["buttons"] = rule.buttons
-            if rule.attachment_url:
-                extra["attachment"] = rule.attachment_url
-        items.append({"action": "dm", "text": part, "extra": extra})
-    if rule.buttons and rule.flow:
-        c.state.update(flow_rule=rule.id, flow_btns=[x["title"] for x in rule.buttons])
-        c.save(update_fields=["state"])
-    items += _voice_items(rule)
+    items = _content_items(rule, c, msg)
     if items:
         _queue(c, items, b, "dm", rule.instant)
 
@@ -486,18 +492,31 @@ def _wa_sent(o, res):
     WaMsg.objects.filter(wa_id=wid).update(via="manual" if o.manual else "bot")
 
 
+def _send_media(o, tag):
+    """One voice note, photo or PDF as its own message."""
+    c, acc, x = o.contact, o.contact.account, o.extra or {}
+    is_voice = o.action == "voice"
+    rel = x["voice"] if is_voice else x["path"]
+    full = os.path.join(settings.MEDIA_ROOT, rel)
+    if acc.kind == "ig":
+        zernio.send_dm(acc.external_id, c.conversation_id, "", attachment=f"{settings.PUBLIC_URL}/media/{rel}{'.m4a' if is_voice else ''}", tag=tag, idem=_idem(o))
+    elif acc.kind == "wa":
+        _wa_sent(o, whatsapp.send_voice(c.external_id, full + ".ogg") if is_voice else whatsapp.send_file(c.external_id, x["kind"], full, x["name"], x.get("meta")))
+    elif is_voice:
+        telegram.send_voice(acc, c.external_id, full + ".ogg")
+    else:
+        telegram.send_file(acc, c.external_id, x["kind"], full, x["name"])
+
+
 def _send(o):
     c, acc = o.contact, o.contact.account
     x = o.extra or {}
-    if o.action == "voice":
-        stem = os.path.join("/srv/media", x["voice"])
-        if acc.kind == "ig":
-            zernio.send_dm(acc.external_id, c.conversation_id, "", attachment=f"{settings.PUBLIC_URL}/media/{x['voice']}.m4a", idem=_idem(o))
-        elif acc.kind == "wa":
-            _wa_sent(o, whatsapp.send_voice(c.external_id, stem + ".ogg"))
-        else:
-            telegram.send_voice(acc, c.external_id, stem + ".ogg")
-        return
+    tag = "HUMAN_AGENT" if o.manual and not engine.window_open(c) else None
+    if o.action in ("voice", "file"):
+        try:
+            return _send_media(o, tag)
+        except FileNotFoundError:
+            raise RuntimeError("این فایل دیگر روی سرور نیست") from None
     if acc.kind == "ig":
         idem = _idem(o)
         if o.action == "private_reply":
@@ -505,7 +524,6 @@ def _send(o):
         elif o.action == "public_reply":
             zernio.public_reply(o.comment_id, o.text, idem)
         else:
-            tag = "HUMAN_AGENT" if o.manual and not engine.window_open(c) else None
             zernio.send_dm(acc.external_id, c.conversation_id, o.text, x.get("buttons"), x.get("attachment"), tag, idem)
     elif acc.kind == "wa":
         text = o.text
