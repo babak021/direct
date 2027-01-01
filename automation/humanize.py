@@ -31,11 +31,35 @@ def typing_time(text, b, rnd=random):
     return len(text or "") / rnd.uniform(b.cps_min, b.cps_max)
 
 
+# What one message can hold. Telegram counts UTF-16 units; WhatsApp takes 65,536 (room is left for the link added at send time).
+TEXT_MAX = {"tg": 4096, "wa": 60000}
+
+
+def split(text, cap):
+    """The whole text in as few messages as needed, cut at a paragraph, line, sentence or word."""
+    out = []
+    while len(text.encode("utf-16-le")) > cap * 2:
+        head = text.encode("utf-16-le")[:cap * 2].decode("utf-16-le", "ignore")   # never half an emoji
+        cut = next((i + len(s) for s in ("\n\n", "\n", ". ", "؟ ", " ") if (i := head.rfind(s)) > len(head) // 2), len(head))
+        out.append(text[:cut].rstrip())
+        text = text[cut:].lstrip()
+    return [x for x in [*out, text] if x]
+
+
+def split_items(items, kind):
+    """A text longer than the messenger accepts becomes several messages; buttons stay under the last one."""
+    out = []
+    for it in items:
+        parts = split(it["text"], TEXT_MAX[kind]) if kind in TEXT_MAX and it.get("text") else []
+        out += [{**it, "text": p, "extra": {}} for p in parts[:-1]] + [{**it, "text": parts[-1]} if parts else it]
+    return out
+
+
 def plan(items, contact, b, now, deadline, instant=False, comment=False, rnd=random):
     """items: [{action,text,comment_id,extra}] -> unsaved Outbound list (bubbles in order)."""
     from .models import Outbound
     out, t = [], now
-    for i, it in enumerate(items):
+    for i, it in enumerate(split_items(items, contact.account.kind)):
         tt = typing_time(it.get("text"), b, rnd)
         if instant:
             t = t + timedelta(seconds=rnd.uniform(2, 5))

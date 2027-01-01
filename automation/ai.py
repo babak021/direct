@@ -48,10 +48,10 @@ def reply(kind, text, contact=None):
     now = timezone.localtime()
     clock = f"\nاکنون {DAYS[now.weekday()]} {now:%Y-%m-%d} ساعت {now:%H:%M} است."
     sites = (Setting.get(f"ai_{kind}_search") or "").split()   # official sites this channel's AI may search; empty = no web access
-    kw = dict(max_tokens=2000, history=history(contact))
+    kw = dict(max_tokens=8000, history=history(contact))
     if sites:
         try:
-            return plain(llm.chat(base + SEARCH + clock, text[:2000], timeout=90, search=sites, **kw))[:4000]
+            return plain(llm.chat(base + SEARCH + clock, text, timeout=90, search=sites, **kw))
         except requests.HTTPError as e:   # the model behind the gateway has no search tool: answer without it, and honestly
             logging.getLogger(__name__).warning("ai search unavailable: %s", e.response.status_code if e.response is not None else "?")
-    return plain(llm.chat(base + NO_SEARCH + clock, text[:2000], timeout=60, **kw))[:4000]   # WhatsApp and Telegram accept about 4,096
+    return plain(llm.chat(base + NO_SEARCH + clock, text, timeout=60, **kw))   # a long answer is split by humanize.split

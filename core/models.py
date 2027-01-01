@@ -46,11 +46,10 @@ class Behavior(models.Model):
         return cls.objects.get_or_create(pk=1)[0]
 
     CHAT_WAIT, CHAT_DELAY = 3, 0   # seconds; per channel in Setting wait_wa / delay_wa / wait_tg / delay_tg
-    CHAT_CAP = 500                 # answers a day per account: a brake against loops, not a quota
 
     @classmethod
     def of(cls, kind):
-        """Pace of one channel. Instagram: the stored human-like settings. WhatsApp/Telegram: fast, round the clock, no rests.
+        """Pace of one channel. Instagram: the stored human-like settings. WhatsApp/Telegram: fast, round the clock, no rests, no daily limit.
         The chat copy is never saved; only the global pause is shared."""
         b = cls.load()
         if kind not in ("wa", "tg"):
@@ -58,7 +57,7 @@ class Behavior(models.Model):
         wait, delay = cls.chat_speed(kind)
         return cls(debounce_s=wait, delay_min_s=delay, delay_max_s=delay, cps_min=50, cps_max=50, gap_min_s=0, gap_max_s=1,
                    burst_size=10**9, rest_min_m=0, rest_max_m=0, work_start=dt.time(0, 0), work_end=dt.time(23, 59, 59, 999999),
-                   daily_cap=cls.CHAT_CAP, wa_daily_cap=cls.CHAT_CAP, paused=b.paused, pause_until=b.pause_until)
+                   paused=b.paused, pause_until=b.pause_until)
 
     @classmethod
     def chat_speed(cls, kind):

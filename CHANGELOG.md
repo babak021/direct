@@ -5,12 +5,14 @@ Only signed tags `vX.Y.Z` are releases; installs and the in-panel updater never 
 
 ## [Unreleased]
 ### Added
-- Ready files: a shared library of voice notes, photos (jpg, png) and PDFs under WhatsApp and Telegram. Upload or record once, then use them in templates (up to 5 each) and in manual replies, Instagram direct included.
+- Ready files: a shared library of voice notes, photos (jpg, png) and PDFs under WhatsApp and Telegram. Upload or record once, then use them in templates and in manual replies, Instagram direct included.
 - Voice without text: campaigns and templates no longer need a text. With both, text and voice go out together. Instagram accepts only text as the first message to a commenter whose chat is not open; the voice follows as soon as they answer.
 - The voice of a saved campaign can be removed.
 ### Changed
-- A WhatsApp/Telegram template reaches each person once and never again: not after it was deleted and recreated, and in AI mode the model answers instead of a reminder.
+- WhatsApp/Telegram: a template is sent every time its keyword is sent on its own, also after it was received before or the chat was handed to a person. A sentence that only contains the word brings it once per person.
+- WhatsApp/Telegram: no limit on the number of answers a day or on the number and length of template messages, files and manual replies. A text longer than the messenger accepts is sent complete, in several messages.
 ### Fixed
+- WhatsApp/Telegram: after the welcome template, a keyword went to a human instead of bringing its template.
 - Opening a section (Instagram, WhatsApp, Telegram) clears the number on its icon; only newer messages count again. Unread chats keep their own dot until opened.
 - The notification panel opened past the left edge of the screen on desktop.
 - WhatsApp / Telegram templates: someone who sends a second message right after the first still gets the template; before, the hand-over to a human cancelled it.

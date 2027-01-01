@@ -198,7 +198,7 @@ class ChannelTemplates(TestCase):
         self.client.post("/telegram/templates/new/", {"name": "x", "trigger": "dm", "keywords_t": "", "messages_t": "a"})
         self.client.post("/telegram/templates/new/", {"name": "x", "trigger": "welcome", "messages_t": "a", "buttons_j": '[{"title":"b","url":"ftp://x"}]'})
         self.client.post("/telegram/templates/new/", {"name": "x", "trigger": "welcome", "messages_t": "a", "buttons_j": '[{"title":"b"},{"title":"B "}]'})
-        self.client.post("/telegram/templates/new/", {"name": "x", "trigger": "welcome", "messages_t": "a", "buttons_j": "[" + ",".join(['{"title":"%d"}' % i for i in range(7)]) + "]"})
+        self.client.post("/telegram/templates/new/", {"name": "x", "trigger": "welcome", "messages_t": "a", "buttons_j": "[" + ",".join(['{"title":"%d"}' % i for i in range(101)]) + "]"})
         self.client.post("/telegram/templates/new/", {"name": "x", "trigger": "welcome", "messages_t": "", "buttons_j": "not json"})
         self.client.post("/telegram/templates/new/", {"name": "x", "trigger": "evil", "messages_t": "a"})
         self.assertFalse(Rule.objects.exists())

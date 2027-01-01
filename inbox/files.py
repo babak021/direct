@@ -20,7 +20,7 @@ from .models import ReadyFile
 MB = 1024 * 1024
 IMG_MAX, PDF_MAX = 8 * MB, 15 * MB
 MAX_FILES = 300      # whole library
-MAX_PICK = 5         # per template / per manual reply
+MAX_PICK = 5         # per manual Instagram reply
 
 
 def _image_meta(path):

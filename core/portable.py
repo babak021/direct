@@ -57,14 +57,14 @@ def _strs(v, what, items, chars, least=0):
     return [_s(x, chars, what) for x in v if isinstance(x, str) and x.strip()]
 
 
-def _buttons(v, what="دکمه‌ها"):
-    if not isinstance(v, list) or len(v) > 3:
+def _buttons(v, what="دکمه‌ها", most=3, chars=20):
+    if not isinstance(v, list) or len(v) > most:
         raise ValueError(f"{what} نامعتبر است")
     out = []
     for b in v:
         if not isinstance(b, dict):
             raise ValueError(f"{what} نامعتبر است")
-        t, u = _s(b.get("title"), 20, what, blank=False), b.get("url") or ""
+        t, u = _s(b.get("title"), chars, what, blank=False), b.get("url") or ""
         if u:
             u = _s(u, 500, what)
             try:
@@ -76,7 +76,7 @@ def _buttons(v, what="دکمه‌ها"):
 
 
 def _texts(v, what, cap_parts):
-    xs = _strs(v, what, 5, 6000, least=0)
+    xs = _strs(v, what, 5, max(6000, cap_parts), least=0)
     for x in xs:
         for part in x.split("\n---\n"):
             if len(part) > cap_parts:
@@ -104,18 +104,20 @@ def clean_item(raw, accs):
     acc = exact or same[0]
     if any(t in IG_ONLY for t in (trigger, *also)) and acc.kind != "ig":
         raise ValueError("این نوع کمپین فقط برای اینستاگرام است")
-    buttons = _buttons(raw.get("buttons", []))
-    msgs = _texts(raw.get("messages"), "متن دایرکت", 640 if buttons else 1000)
+    chat = acc.kind != "ig"   # WhatsApp/Telegram: no length limit, long texts are split when sent
+    most, chars, big = (100, 30, 10**6) if chat else (3, 20, 1000)
+    buttons = _buttons(raw.get("buttons", []), most=most, chars=chars)
+    msgs = _texts(raw.get("messages"), "متن دایرکت", 640 if buttons and not chat else big)
     if not msgs and not raw.get("voice_m4a") and not raw.get("files"):
         raise ValueError("متن، ویس یا فایل ندارد")
     flow = raw.get("flow", {})
-    if not isinstance(flow, dict) or len(flow) > 20:
+    if not isinstance(flow, dict) or len(flow) > max(20, most):
         raise ValueError("مراحل نامعتبر است")
     steps = {}
     for k, s in flow.items():
         if not isinstance(s, dict):
             raise ValueError("مراحل نامعتبر است")
-        steps[_s(k, 20, "عنوان مرحله", blank=False)] = {"text": _s(s.get("text"), 1000, "متن مرحله", blank=False), "buttons": _buttons(s.get("buttons", []), "دکمهٔ مرحله")}
+        steps[_s(k, chars, "عنوان مرحله", blank=False)] = {"text": _s(s.get("text"), big, "متن مرحله", blank=False), "buttons": _buttons(s.get("buttons", []), "دکمهٔ مرحله", most, chars)}
     titles = {engine.norm(b["title"]) for b in buttons + [b for s in steps.values() for b in s["buttons"]] if not b.get("url")}
     if any(engine.norm(k) not in titles for k in steps):
         raise ValueError("مرحله‌ای دکمهٔ هم‌نام ندارد")

@@ -573,13 +573,6 @@ class Audit(TestCase):
             ig.igsync({})
         nap.assert_not_called()
 
-    def test_ai_limit_survives_a_pause(self):
-        from automation import handlers
-        c = self.contact(self.wa)
-        with mock.patch.object(cache, "set", wraps=cache.set) as st:
-            handlers._ai_budget(c)
-        self.assertEqual(st.call_args.args[2], 86400)
-
     def test_throttled_posts_page_says_so_and_retries(self):
         from jobs.worker import Retry
         with mock.patch("channels_.zernio.content", side_effect=Retry(11)):

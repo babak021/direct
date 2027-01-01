@@ -20,7 +20,7 @@ KIND_FA = {"dm": "پیام", "comment": "کامنت", "live": "کامنت لای
 OUT_FA = {"public_reply": "پاسخ زیر کامنت", "private_reply": "پیام خصوصی به کامنت", "voice": "پیام صوتی", "file": "فایل"}
 TRIGGER_GROUP = {"story_reply": "story", "story_mention": "story", "comment": "comment", "live": "comment"}
 EPOCH = dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)
-MAX_LEN = 1000
+MAX_LEN = 1000   # Instagram; WhatsApp and Telegram have no limit, a long text is split
 
 
 def _groups(p):
@@ -206,10 +206,10 @@ def _handle_post(request, c, p, g):
         return
     text = request.POST.get("text", "").strip()
     from .files import MAX_PICK, pick
-    files = [] if g == "comment" else pick(request.POST.getlist("file")[:MAX_PICK])
+    files = [] if g == "comment" else pick(request.POST.getlist("file")[:MAX_PICK if p == "ig" else None])
     if not text and not files:
         return messages.error(request, "متن بنویسید یا یک فایل انتخاب کنید")
-    if len(text) > MAX_LEN:
+    if p == "ig" and len(text) > MAX_LEN:
         return messages.error(request, f"پاسخ حداکثر {MAX_LEN} حرف می‌تواند باشد")
     action, cid = "dm", ""
     if p == "ig" and g == "comment":
@@ -225,7 +225,8 @@ def _handle_post(request, c, p, g):
         return
     items = ([{"action": action, "text": text, "comment_id": cid, "extra": {}}] if text else []) + [f.item() for f in files]
     now = timezone.now()
-    for i, it in enumerate(items):
+    from automation.humanize import split_items
+    for i, it in enumerate(split_items(items, p)):
         Outbound.objects.create(contact=c, **{**it, "extra": {**it["extra"], "tab": g}}, seq=i, manual=True, due_at=now)
     c.outbound.filter(status__in=["pending", "held"], manual=False).update(status="cancelled")
 

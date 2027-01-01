@@ -173,15 +173,13 @@ def _remind(rule, c, b, kind, comment_id):
     _queue(c, items, b, kind, rule.instant)
 
 
-AI_PER_CONTACT_DAY = 30
-
-
-def _ai_budget(c):
-    from django.core.cache import cache
-    k = f"ai:{c.id}:{timezone.localdate()}"
-    n = (cache.get(k) or 0) + 1   # not cache.incr: on the DB cache it resets the lifetime to 5 minutes
-    cache.set(k, n, 86400)
-    return n <= AI_PER_CONTACT_DAY
+def _asked_for(rules, c, dms):
+    """WhatsApp/Telegram: the template whose keyword this person sent. The word alone brings it every time; a sentence that
+    merely contains it only the first time, so a normal conversation does not repeat the template."""
+    rules = [r for r in rules if "dm" in r.triggers() and r.keywords]
+    alone = next((r for r in rules for i in dms if engine.is_keyword(r, i.text)), None)
+    got, text = c.state.get("tpl_sent") or [], " ".join(i.text for i in dms)
+    return alone or next((r for r in rules if engine.matches(r, text) and r.name not in got and not _repeat_blocked(r, c)), None)
 
 
 def _queue(c, items, b, kind, instant, run=None, deadline=None):
@@ -260,7 +258,7 @@ def think(p):
             if c.account.kind != "ig" or c.conversation_id:
                 _queue(c, [{"action": "dm", "text": "لغو شد. دیگر پیام خودکار دریافت نمی‌کنید."}], b, "dm", True)
         return
-    if c.human or c.opted_out:
+    if c.opted_out:
         return
     Rule.wake()
     rules = list(Rule.objects.filter(account=c.account, active=True))
@@ -268,6 +266,10 @@ def think(p):
     # comments: one decision per comment; DMs: merged into one
     comments = [i for i in new if i.kind in ("comment", "live")]
     dms = [i for i in new if i.kind not in ("comment", "live")]
+    chat = c.account.kind in ("tg", "wa")
+    asked = _asked_for(rules, c, dms) if chat else None
+    if c.human and not asked:   # handed to a person: the bot is silent, except for a template asked for by its keyword
+        return
     jobs = [(i.kind, i.text, i.media_id, i.comment_id, i.external_id) for i in comments]
     if dms:
         kind = dms[-1].kind if dms[-1].kind in ("story_reply", "story_mention") else ("welcome" if first_ever else "dm")
@@ -310,25 +312,21 @@ def think(p):
             _queue(c, [{"action": "dm", "text": engine.render(stepped["text"], c), "extra": {"buttons": stepped["buttons"]} if stepped["buttons"] else {}}],
                    b, kind, False)
             continue
-        rule = engine.pick(rules, kind, text, media_id)
-        chat = c.account.kind in ("tg", "wa")
+        rule = asked or engine.pick(rules, kind, text, media_id)   # a keyword in the very first message beats the welcome text
         got = c.state.get("tpl_sent") or []   # names, kept on the contact: a template that was deleted and made again is not sent twice either
-        if rule and chat and Setting.get(f"mode_{c.account.kind}") == "ai" and (rule.name in got or _repeat_blocked(rule, c)):
-            rule = None   # the model answers instead; a WhatsApp/Telegram template never comes back, not even as a reminder
-        if kind in ("dm", "welcome") and c.account.kind in ("tg", "wa") and Setting.get(f"mode_{c.account.kind}") != "ai":
-            # template mode: a template is sent ONCE per person; any later message (or one no template covers) goes to a human
+        if rule and chat and not asked and Setting.get(f"mode_{c.account.kind}") == "ai" and (rule.name in got or _repeat_blocked(rule, c)):
+            rule = None   # the model answers instead; only the keyword itself brings a WhatsApp/Telegram template back
+        if kind in ("dm", "welcome") and chat and not asked and Setting.get(f"mode_{c.account.kind}") != "ai":
+            # template mode: after the first template, any message that asks for no other one goes to a human
             if not rule or got or Run.objects.filter(contact=c, rule__account=c.account).exists():
                 _handoff(c, text)
                 continue
         if not rule and kind in ("dm", "welcome") and c.account.kind in ("tg", "wa") and Setting.get(f"mode_{c.account.kind}") == "ai":
-            if not _ai_budget(c):   # model calls cost money: bounded per person per day, then a human takes over
-                _handoff(c, text)
-                continue
             enqueue("ai", {"contact": c.id, "text": text})
             continue
         if not rule:
             continue
-        if _repeat_blocked(rule, c):
+        if not asked and _repeat_blocked(rule, c):
             if engine.is_keyword(rule, text):   # a sentence that merely contains the word is conversation: never a reminder
                 _remind(rule, c, b, kind, comment_id)
             continue
@@ -338,7 +336,7 @@ def think(p):
         except IntegrityError:
             continue
         if chat:
-            c.state["tpl_sent"] = [*got, rule.name]
+            c.state["tpl_sent"] = list(dict.fromkeys([*got, rule.name]))
             c.save(update_fields=["state"])
         if rule.require_follow and c.account.kind == "ig":
             if _gate_first(c, rule, b, kind, comment_id, run):
@@ -620,15 +618,10 @@ def _pace_account(acc, now, day_start):
     q = Outbound.objects.select_related("contact__account").filter(contact__account=acc, status="pending", due_at__lte=now)
     if resting or b.paused:
         q = q.filter(manual=True)  # resting/paused: only the operator's own manual replies go out
-    cap = b.wa_daily_cap if acc.kind == "wa" else b.daily_cap
-    scope = Outbound.objects.filter(status="sent", manual=False, sent_at__gte=day_start)
     if acc.kind == "ig":  # Zernio's 10,000/month allowance is per team, so Instagram accounts share one daily ceiling; comment replies are free
-        cap = min(cap, ZERNIO_DAILY_MAX)
-        scope = scope.filter(contact__account__kind="ig").exclude(action="public_reply")
-    else:
-        scope = scope.filter(contact__account=acc)
-    if scope.count() >= cap:
-        q = q.filter(manual=True)
+        sent = Outbound.objects.filter(status="sent", manual=False, sent_at__gte=day_start, contact__account__kind="ig").exclude(action="public_reply")
+        if sent.count() >= min(b.daily_cap, ZERNIO_DAILY_MAX):
+            q = q.filter(manual=True)
     o = next((o for o in q.order_by("due_at", "seq")[:20]
               if not Outbound.objects.filter(contact=o.contact, status="pending", run=o.run, seq__lt=o.seq).exists()), None)
     if not o:

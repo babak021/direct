@@ -6,7 +6,7 @@
   var KIND = { voice: 'ویس', image: 'عکس', pdf: 'PDF' }, MAXS = 120, MB = 1048576
 
   window.dpFiles = function (o) {
-    var files = o.files || [], ids = (o.selected || []).filter(function (i) { return files.some(function (f) { return f.id === i }) }), max = o.max || 5
+    var files = o.files || [], ids = (o.selected || []).filter(function (i) { return files.some(function (f) { return f.id === i }) }), max = o.max || Infinity
     var inp = h('input', { type: 'file', multiple: '', class: 'rf-in', accept: 'image/jpeg,image/png,application/pdf,audio/*,.m4a,.mp3,.ogg,.opus,.wav,.aac', 'aria-label': 'انتخاب فایل' })
     var up = h('button', { type: 'button', class: 'btn sm', text: '+ آپلود فایل' }), rb = h('button', { type: 'button', class: 'btn sm ghost' }, [h('i', { class: 'recdot', 'aria-hidden': 'true' }), h('span', { text: 'ضبط ویس' })])
     var msg = h('span', { class: 'help rf-msg', role: 'status' }), grid = h('div', { class: 'rf-grid' }), busy = 0

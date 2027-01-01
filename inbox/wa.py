@@ -54,7 +54,7 @@ def _msg(acc, it, now):
         via = ("manual" if o.manual else "bot") if o else ("bot" if busy else "phone")
     try:
         with transaction.atomic():
-            WaMsg.objects.create(contact=c, wa_id=wid, mine=mine, kind=(it.get("kind") or "text")[:8], text=(it.get("text") or "")[:4000],
+            WaMsg.objects.create(contact=c, wa_id=wid, mine=mine, kind=(it.get("kind") or "text")[:8], text=it.get("text") or "",
                                  at=_at(it.get("ts")), status=max(0, min(3, int(it.get("status") or 0))), via=via)
     except IntegrityError:
         return False
@@ -80,7 +80,7 @@ def mirror(p):
         elif t == "st":
             WaMsg.objects.filter(wa_id=str(it.get("id") or ""), status__lt=int(it.get("status") or 0)).update(status=int(it["status"]))
         elif t == "edit":
-            WaMsg.objects.filter(wa_id=str(it.get("id") or "")).update(text=(it.get("text") or "")[:4000], edited=True)
+            WaMsg.objects.filter(wa_id=str(it.get("id") or "")).update(text=it.get("text") or "", edited=True)
         elif t == "del":
             WaMsg.objects.filter(wa_id=str(it.get("id") or "")).update(deleted=True)
         elif t == "read":

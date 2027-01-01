@@ -112,7 +112,6 @@ class ReadyFiles(TestCase):
         self.client.post(new, {"name": "x", "trigger": "welcome", "messages_t": "", "files_j": "[999]"})
         self.client.post(new, {"name": "x", "trigger": "welcome", "messages_t": "", "files_j": '{"a":1}'})
         self.client.post(new, {"name": "x", "trigger": "welcome", "messages_t": "", "files_j": json.dumps(ids), "buttons_j": '[{"title":"b"}]'})
-        self.client.post(new, {"name": "x", "trigger": "welcome", "messages_t": "a", "files_j": "[1,2,3,4,5,6]"})
         self.assertFalse(Rule.objects.exists())
 
     def test_manual_reply_with_files(self):
@@ -228,19 +227,22 @@ class ReadyFiles(TestCase):
         self.assertEqual((r.messages, bool(r.voice), r.active), ([], True, True))
         self.assertFalse(Rule.objects.get(name="t").active)   # its files stay behind, so there is nothing to send yet
 
-    def test_template_never_comes_back(self):
+    def test_template_comes_back_only_for_its_keyword(self):
         from core.models import Setting
         from jobs.models import Job
         for n, mode in enumerate(("template", "ai")):
             Setting.put("mode_wa", mode)
             Outbound.objects.all().delete()
             c = Contact.objects.create(account=self.wa, external_id=f"{mode}@s", last_inbound=timezone.now())
-            for i in range(3):   # same keyword again, then once more after the template was deleted and made again
+            for i in range(3):   # the word inside a sentence: once, also after the template was deleted and made again
                 if i != 1:
                     Rule.objects.filter(name="قیمت").delete()
                     Rule.objects.create(account=self.wa, name="قیمت", trigger="dm", keywords=["قیمت"], messages=["لیست"])
                 Contact.objects.filter(pk=c.pk).update(human=False)   # the operator switched the bot on again
-                Inbound.objects.create(contact=c, text="قیمت", external_id=f"r{n}{i}")
+                Inbound.objects.create(contact=c, text="سلام قیمت چنده", external_id=f"r{n}{i}")
                 think({"contact": c.pk})
             self.assertEqual(list(c.outbound.values_list("text", flat=True)), ["لیست"], mode)
+            Inbound.objects.create(contact=c, text="قیمت", external_id=f"k{n}")
+            think({"contact": c.pk})
+            self.assertEqual(list(c.outbound.values_list("text", flat=True)), ["لیست"] * 2, mode)
         self.assertEqual(Job.objects.filter(kind="ai").count(), 2)

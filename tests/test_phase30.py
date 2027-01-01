@@ -71,14 +71,6 @@ class PausedStillSendsManual(TestCase):
         send.assert_called_once()
 
 
-class AiBudget(TestCase):
-    def test_ai_calls_are_capped_per_contact_per_day(self):
-        acc = Account.objects.create(kind="wa", external_id="w1")
-        c = Contact.objects.create(account=acc, external_id="1@s")
-        self.assertTrue(all(handlers._ai_budget(c) for _ in range(handlers.AI_PER_CONTACT_DAY)))
-        self.assertFalse(handlers._ai_budget(c))
-
-
 class SendTimeoutIsNotResent(TestCase):
     def test_read_timeout_on_send_is_a_failure_not_a_retry(self):
         import requests

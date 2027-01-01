@@ -1192,28 +1192,20 @@ class ChannelTemplateForm(forms.Form):
     files_j = forms.CharField(required=False, widget=forms.HiddenInput)
     instant = forms.BooleanField(label="فوری (بدون تأخیر انسانی)", required=False)
     active = forms.BooleanField(label="فعال", required=False, initial=True)
-    MAX_OPT = 6
+    MAX_OPT = 100   # Telegram's own limit for one message
 
     def __init__(self, *a, kind="wa", **kw):
         super().__init__(*a, **kw)
         self.kind = kind
 
     def clean_messages_t(self):
-        """Up to 5 messages sent one after another (stored as one text joined by ---, which the sender splits)."""
+        """Messages sent one after another (stored as one text joined by ---, which the sender splits). Any number, any length."""
         parts = [m.strip() for m in self.cleaned_data["messages_t"].replace("\r", "").replace("\x00", "").split("\n---\n") if m.strip()]
-        if len(parts) > 5:
-            raise ValidationError("حداکثر ۵ پیام پشت‌سرهم")
-        cap = 4000 if self.kind == "tg" else 3000
-        if any(len(x) > cap for x in parts):
-            raise ValidationError(f"هر پیام حداکثر {cap} حرف است")
         return ["\n---\n".join(parts)] if parts else []
 
     def clean_files_j(self):
-        from inbox.files import MAX_PICK, pick
-        ids = _ids(self.cleaned_data["files_j"])
-        if len(ids) > MAX_PICK:
-            raise ValidationError("هر قالب حداکثر ۵ فایل می‌تواند داشته باشد")
-        return [f.pk for f in pick(ids)]
+        from inbox.files import pick
+        return [f.pk for f in pick(_ids(self.cleaned_data["files_j"]))]
 
     def clean_buttons_j(self):
         """[{title, url?, reply?}] -> (buttons, flow). An option without a link may carry its own reply (sent when it is tapped / its number is sent)."""
@@ -1232,7 +1224,7 @@ class ChannelTemplateForm(forms.Form):
                 continue
             t = str(x.get("title") or "").replace("\x00", "").replace("\n", " ").strip()[:30]
             u = str(x.get("url") or "").strip()[:500]
-            rep = str(x.get("reply") or "").replace("\x00", "").replace("\r", "").strip()[:1000]
+            rep = str(x.get("reply") or "").replace("\x00", "").replace("\r", "").strip()
             if not t:
                 continue
             if engine.norm(t) in seen:
