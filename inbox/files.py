@@ -144,6 +144,6 @@ def page(request, chan):
         except ValidationError as e:
             messages.error(request, " ".join(e.messages))
         return redirect(request.path)
-    from .views import unread_counts
+    from .views import badge_counts
     return render(request, "ready_files.html", {"p": chan, "tab": "files", "files": ReadyFile.objects.all(),
-                                                "p_total": {chan: unread_counts().get((chan, "dm"), 0)}})
+                                                "p_total": badge_counts()["p"]})

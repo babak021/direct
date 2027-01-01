@@ -11,6 +11,8 @@ Only signed tags `vX.Y.Z` are releases; installs and the in-panel updater never 
 ### Changed
 - A WhatsApp/Telegram template reaches each person once and never again: not after it was deleted and recreated, and in AI mode the model answers instead of a reminder.
 ### Fixed
+- Opening a section (Instagram, WhatsApp, Telegram) clears the number on its icon; only newer messages count again. Unread chats keep their own dot until opened.
+- The notification panel opened past the left edge of the screen on desktop.
 - WhatsApp / Telegram templates: someone who sends a second message right after the first still gets the template; before, the hand-over to a human cancelled it.
 
 ## [5.11.0] - 2026-12-30

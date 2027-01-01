@@ -17,12 +17,9 @@ def _badge(n):
 
 
 def _unread_p():
-    from inbox.views import unread_counts
+    from inbox.views import badge_counts
     try:
-        out = {}
-        for (p, _), n in unread_counts().items():
-            out[p] = out.get(p, 0) + n
-        return out
+        return badge_counts()["p"]
     except Exception:  # noqa: BLE001 - a badge must never take a page down
         return {}
 

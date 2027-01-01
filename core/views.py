@@ -1364,8 +1364,8 @@ def telegram_page(request):
     ctx = _channel(request, "tg", "telegram.html")
     if not isinstance(ctx, dict):
         return ctx
-    from inbox.views import unread_counts
-    ctx["p_total"] = {"tg": unread_counts().get(("tg", "dm"), 0)}
+    from inbox.views import badge_counts
+    ctx["p_total"] = badge_counts()["p"]
     return render(request, "telegram.html", ctx)
 
 
@@ -1377,8 +1377,8 @@ def whatsapp_page(request):
     ctx = _channel(request, "wa", "whatsapp.html")
     if not isinstance(ctx, dict):
         return ctx
-    from inbox.views import unread_counts
-    ctx["p_total"] = {"wa": unread_counts().get(("wa", "dm"), 0)}
+    from inbox.views import badge_counts
+    ctx["p_total"] = badge_counts()["p"]
     ctx.update(wa=whatsapp.status(), by_wa={"wa": ctx["accs"]})
     return render(request, "whatsapp.html", ctx)
 

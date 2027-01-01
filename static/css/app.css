@@ -649,12 +649,11 @@ html[dir=rtl] .tools{inset-inline-end:auto;left:0;right:auto}
   border:1px solid rgba(255,255,255,.8);border-radius:22px;box-shadow:0 12px 30px rgba(49,46,129,.16),inset 0 1px 0 rgba(255,255,255,.8)}
 [data-theme=dark] .bell .pop{background:rgba(31,35,51,.72);border-color:rgba(255,255,255,.16);box-shadow:0 12px 30px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.08)}
 .bell .pop .nt{min-width:0;overflow-wrap:anywhere}
-@media (max-width:820px){.bell .pop{inset-inline-start:auto;inset-inline-end:0;max-width:calc(100vw - 32px)}}
 
-.bell .pop{inset-inline-start:8px;inset-inline-end:auto;max-width:calc(100vw - 32px);width:max-content}
+/* the bell sits at the physical left edge, so the panel opens to the right of it */
+.bell .pop{left:0;right:auto;max-width:min(360px,calc(100vw - 32px));width:max-content}
 .bell .pop .nt{width:auto;max-width:100%;overflow-wrap:anywhere;white-space:normal}
 .pop .nt b,.pop .nt span{max-width:100%;overflow-wrap:anywhere}
-@media (max-width:820px){.bell .pop{inset-inline-start:auto;inset-inline-end:8px;max-width:calc(100vw - 32px)}}
 
 .login .login-brand{direction:ltr;justify-content:center;text-align:left;padding:0 0 24px;font-size:16px}
 .login .login-brand bdi{direction:ltr;unicode-bidi:isolate}

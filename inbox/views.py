@@ -10,6 +10,7 @@ from django.utils import timezone
 from automation import engine
 from channels_ import whatsapp
 from automation.models import Contact, Inbound, Outbound
+from core.models import Setting
 from core.security import to_int
 from .models import ReadMark, WaMsg
 
@@ -46,20 +47,53 @@ def _out_group(o):
     return TRIGGER_GROUP.get(rule.trigger, "dm") if rule else "dm"
 
 
-def unread_counts():
-    """{(platform, group): number of conversations with an inbound message newer than the operator's last visit}"""
+def _incoming(p, g):
+    if _mirrored(p, g):
+        return WaMsg.objects.filter(contact__account__kind=p, mine=False, deleted=False).exclude(kind="story"), "at"
+    return Inbound.objects.filter(contact__account__kind=p, kind__in=GROUPS[g][1]), "created"
+
+
+def _unread_ids():
+    """{(platform, group): [id of the newest incoming message of every unread conversation]}; unread = newer than the operator's last visit"""
     out = {}
     for p, _ in PLATFORMS:
         for g in _groups(p):
-            if _mirrored(p, g):
-                last = dict(WaMsg.objects.filter(contact__account__kind=p, mine=False, deleted=False).exclude(kind="story").values_list("contact").annotate(m=Max("at")))
-                marks = dict(ReadMark.objects.filter(tab=g, contact__account__kind=p).values_list("contact_id", "at"))
-                out[(p, g)] = sum(1 for c, m in last.items() if m > marks.get(c, EPOCH))
-                continue
-            last = dict(Inbound.objects.filter(contact__account__kind=p, kind__in=GROUPS[g][1]).values_list("contact").annotate(m=Max("created")))
+            qs, at = _incoming(p, g)
             marks = dict(ReadMark.objects.filter(tab=g, contact__account__kind=p).values_list("contact_id", "at"))
-            out[(p, g)] = sum(1 for c, m in last.items() if m > marks.get(c, EPOCH))
+            out[(p, g)] = [i for c, m, i in qs.order_by().values_list("contact").annotate(m=Max(at), i=Max("id")) if m > marks.get(c, EPOCH)]
     return out
+
+
+def unread_counts():
+    """{(platform, group): number of unread conversations}"""
+    return {k: len(v) for k, v in _unread_ids().items()}
+
+
+def badge_counts():
+    """Numbers on the icons and tabs: unread conversations with something new since the section was last opened.
+    By row id, not time: a message that arrives late still counts. {"p": {platform: n}, "g": {platform_group: n}}"""
+    seen = dict(Setting.objects.filter(key__startswith="seen_").values_list("key", "value"))
+    tot, tabs = {p: 0 for p, _ in PLATFORMS}, {}
+    for (p, g), ids in _unread_ids().items():
+        top, tab = (int(seen.get(f"seen_{x}_{p}_{g}", 0)) for x in ("top", "tab"))
+        tot[p] += sum(i > top for i in ids)
+        tabs[f"{p}_{g}"] = sum(i > tab for i in ids)
+    return {"p": tot, "g": tabs}
+
+
+def _section_seen(p, g):
+    """The operator is looking at this section: its icon goes back to zero. Each chat keeps its own unread dot until it is opened."""
+    new = {}
+    for x in _groups(p):
+        last = str(_incoming(p, x)[0].aggregate(i=Max("id"))["i"] or 0)
+        new[f"seen_top_{p}_{x}"] = last
+        if x == g:
+            new[f"seen_tab_{p}_{x}"] = last
+    old = dict(Setting.objects.filter(key__in=new).values_list("key", "value"))
+    for k, v in new.items():
+        if old.get(k) != v:
+            Setting.put(k, v)
+            cache.delete("inbox_unread_map")
 
 
 def unread_total():
@@ -248,10 +282,9 @@ def unread_json(request):
     from django.http import JsonResponse
     c = cache.get("inbox_unread_map")
     if c is None:
-        c = {f"{a}_{b}": n for (a, b), n in unread_counts().items()}
+        c = badge_counts()
         cache.set("inbox_unread_map", c, 3)
-    tot = {k: sum(n for x, n in c.items() if x.startswith(k + "_")) for k, _ in PLATFORMS}
-    return JsonResponse({"p": tot, "g": c}, headers={"Cache-Control": "no-store"})
+    return JsonResponse(c, headers={"Cache-Control": "no-store"})
 
 
 @login_required
@@ -265,9 +298,10 @@ def page(request, p="ig", g="dm", pk=None, wa_page=False):
     if c:
         _mark_read(c, g)
     q, only = request.GET.get("q", "").strip()[:60], request.GET.get("unread") == "1"
-    counts = unread_counts()
+    _section_seen(p, g)
+    counts = badge_counts()
     ctx = {"p": p, "g": g, "c": c, "q": q, "only": only, **_paged(request, p, g, q, only), "platforms": PLATFORMS, "groups": [(k, GROUPS[k][0]) for k in _groups(p)],
-           "counts": {f"{a}_{b}": n for (a, b), n in counts.items()}, "p_total": {a: sum(n for (x, _), n in counts.items() if x == a) for a, _ in PLATFORMS},
+           "counts": counts["g"], "p_total": counts["p"],
            "qs": _qs(request), "u": _urls(p, g, wa_page), "wa_page": wa_page}
     if wa_page:
         ctx.update(tab="chats", wa_down=_wa_down() if p == "wa" else False)
@@ -287,6 +321,7 @@ def page(request, p="ig", g="dm", pk=None, wa_page=False):
 def rows_part(request, p="wa", g="dm", wa_page=False):
     p, g = _chan(p, g, wa_page)
     _check(p, g)
+    _section_seen(p, g)   # polled only while the tab is visible
     sel = to_int(request.GET.get("sel"))
     return render(request, "_ix_list.html", {"p": p, "g": g, **_paged(request, p, g, request.GET.get("q", "").strip()[:60], request.GET.get("unread") == "1"), "sel": sel,
                                               "qs": _qs(request), "u": _urls(p, g, wa_page)})
