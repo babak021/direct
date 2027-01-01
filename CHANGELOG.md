@@ -9,7 +9,7 @@ Only signed tags `vX.Y.Z` are releases; installs and the in-panel updater never 
 - Voice without text: campaigns and templates no longer need a text. With both, text and voice go out together. Instagram accepts only text as the first message to a commenter whose chat is not open; the voice follows as soon as they answer.
 - The voice of a saved campaign can be removed.
 ### Changed
-- WhatsApp/Telegram: a template is sent every time its keyword is sent on its own, also after it was received before or the chat was handed to a person. A sentence that only contains the word brings it once per person.
+- WhatsApp/Telegram: a template is sent every time its keyword is sent on its own, also after it was received before or the chat was handed to a person. A sentence that only contains the word does not bring it.
 - WhatsApp/Telegram: no limit on the number of answers a day or on the number and length of template messages, files and manual replies. A text longer than the messenger accepts is sent complete, in several messages.
 ### Fixed
 - WhatsApp/Telegram: after the welcome template, a keyword went to a human instead of bringing its template.

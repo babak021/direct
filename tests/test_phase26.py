@@ -219,7 +219,7 @@ class ChannelTemplates(TestCase):
         from automation.models import Contact, Inbound, Outbound, Rule
         Rule.objects.create(account=self.tg, name="t", trigger="dm", keywords=["قیمت"], messages=["لیست"], buttons=[{"title": "سفارش", "payload": "سفارش"}])
         c = Contact.objects.create(account=self.tg, external_id="9", last_inbound=__import__("django.utils.timezone", fromlist=["x"]).now())
-        Inbound.objects.create(contact=c, text="قیمت چنده", external_id="x1")
+        Inbound.objects.create(contact=c, text="قیمت", external_id="x1")
         think({"contact": c.id})
         o = Outbound.objects.get(contact=c); self.assertEqual((o.text, o.extra.get("buttons")[0]["title"]), ("لیست", "سفارش"))
 
@@ -298,4 +298,4 @@ class TemplateOnceThenHuman(TestCase):
     def test_builder_explains_rules(self):
         User.objects.create_superuser("a", "", "p"); self.client.login(username="a", password="p")
         h = self.client.get("/whatsapp/templates/new/").content.decode()
-        self.assertIn("فقط یک‌بار", h); self.assertIn("نیروی انسانی", h); self.assertIn("پشت‌سرهم", h)
+        self.assertIn("فقط خود کلمه", h); self.assertIn("نیروی انسانی", h); self.assertIn("پشت‌سرهم", h)

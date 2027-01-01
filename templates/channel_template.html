@@ -5,7 +5,7 @@
 <div class="top"><a class="btn sm back" href="{{ base }}?tab=reply">→ {{ label }}</a><div><h1>{% if r %}ویرایش قالب{% else %}قالب جدید{% endif %} {{ label }}</h1></div></div>
 <div class="g pad tpl-info" role="note"><b>قالب چطور کار می‌کند؟</b>
   <ul><li>هر وقت مخاطب <b>کلمهٔ کلیدی</b> را بفرستد، قالب آن ارسال می‌شود؛ حتی اگر قبلاً آن را گرفته یا گفتگو به نیروی انسانی ارجاع شده باشد.</li>
-  <li>اگر کلمه وسط یک جملهٔ معمولی باشد، قالب برای هر مخاطب <b>فقط یک‌بار</b> ارسال می‌شود.</li>
+  <li>پیام باید <b>فقط خود کلمه</b> باشد؛ اگر کلمه داخل یک جمله باشد، قالب ارسال نمی‌شود.</li>
   <li>اگر مخاطب بعد از آن پیام دیگری بدهد، یا پیامش به هیچ قالبی نخورد، ربات برای او خاموش می‌شود و گفتگو به <b>نیروی انسانی</b> ارجاع می‌شود (اعلان می‌گیرید و در بخش گفتگوها با شمارنده دیده می‌شود).</li>
   <li>در یک قالب می‌توانید چند پیام <b>پشت‌سرهم</b> بسازید. تعداد و طول متن محدودیت ندارد؛ متن بلندتر از ظرفیت برنامه خودکار در چند پیام و کامل ارسال می‌شود.</li>
   <li>ویس، عکس و PDF هم می‌توانید بگذارید؛ هر کدام یک پیام جداست و متن اجباری نیست.</li>
@@ -23,7 +23,7 @@
   <section class="node trig"><header><i class="ico">⚡</i><b>وقتی مخاطب…</b></header>
     <div class="body">
       <div class="modes tpl-trig" role="radiogroup" aria-label="{{ f.trigger.label }}">{% for c in f.trigger %}<label class="mode">{{ c.tag }}<b>{{ c.choice_label }}</b></label>{% endfor %}</div>
-      <div class="field" id="kwBox"><label for="{{ f.keywords_t.id_for_label }}">کلمات کلیدی <small>(هر خط یکی؛ شامل‌بودن کافی است)</small></label>{{ f.keywords_t }}<div class="kwchips" id="kwChips" aria-hidden="true"></div></div>
+      <div class="field" id="kwBox"><label for="{{ f.keywords_t.id_for_label }}">کلمات کلیدی <small>(هر خط یکی؛ پیام باید فقط همین کلمه باشد)</small></label>{{ f.keywords_t }}<div class="kwchips" id="kwChips" aria-hidden="true"></div></div>
     </div>
   </section>
   <section class="node msg"><header><i class="ico">✉</i><b>متن‌ها</b><small>اختیاری؛ چند پیام پشت‌سرهم</small></header>
@@ -101,7 +101,7 @@ if(TG)$("#addBtn").onclick=function(){opts.push({title:"",url:"",reply:""});btns
 function trig(){return(F.querySelector("[name=trigger]:checked")||{}).value}
 function kws(){return F.keywords_t.value.split("\n").map(function(x){return x.trim()}).filter(Boolean)}
 function pv(){var b=$("#pv");b.textContent="";var t=trig(),k=kws();
-  b.appendChild(h("div",{class:"ch-in",text:t==="dm"?(k.length?"سلام، "+k[0]+" چنده؟":"…پیامی با کلمهٔ کلیدی"):t==="welcome"?"سلام":"یه سؤال داشتم"}));
+  b.appendChild(h("div",{class:"ch-in",text:t==="dm"?(k.length?k[0]:"…پیامی با کلمهٔ کلیدی"):t==="welcome"?"سلام":"یه سؤال داشتم"}));
   var list=msgs.map(function(x){return sub(x.trim())}).filter(Boolean);if(!list.length&&!picked.length)list=["متن پیام اینجا دیده می‌شود"];
   list.forEach(function(m,i){var bub=h("div",{class:"ch-out"},[document.createTextNode(m)]);bub.appendChild(h("small",{class:"ch-t",text:"۹:۴"+fa(2+i)+(TG?"":"  ✓✓")}));b.appendChild(bub)});
   var vis=opts.filter(function(o){return (o.title||"").trim()});

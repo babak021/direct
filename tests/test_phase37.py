@@ -46,16 +46,31 @@ class Keyword(TestCase):
         self.assertEqual(self.say("سلام", "لیست"), ["متن لیست"])
         self.assertTrue(self.c.human)
 
-    def test_first_message_with_the_keyword(self):
-        self.assertEqual(self.say("سلام لیست را بفرستید"), ["متن لیست"])
+    def test_first_message_is_the_keyword(self):
+        self.assertEqual(self.say("لیست"), ["متن لیست"])
 
-    def test_handed_off_person_who_never_got_it(self):
-        Contact.objects.filter(pk=self.c.pk).update(human=True)
-        self.assertEqual(self.say("لیست را می‌خواهم"), ["متن لیست"])
+    def test_keyword_inside_a_sentence_never_counts(self):
+        self.assertEqual(self.say("سلام لیست را بفرستید"), ["خوش آمدید"])
+        self.assertEqual(self.say("لیست را می‌خواهم"), [])
+        self.assertTrue(self.c.human)
+        self.assertEqual(self.say("لیست."), ["متن لیست"])
 
     def test_opted_out_stays_silent(self):
         Contact.objects.filter(pk=self.c.pk).update(opted_out=True)
         self.assertEqual(self.say("لیست"), [])
+
+
+class ButtonsOfAKeywordTemplate(TestCase):
+    def test_tap_still_answers(self):
+        cache.clear()
+        tg = Account.objects.create(kind="tg", external_id="2")
+        Rule.objects.create(account=tg, name="m", trigger="dm", keywords=["منو"], messages=["انتخاب"], buttons=[{"title": "آدرس", "payload": "آدرس"}],
+                            flow={"آدرس": {"text": "تهران", "buttons": []}})
+        c = Contact.objects.create(account=tg, external_id="7", last_inbound=timezone.now())
+        for i, t in enumerate(("منو", "آدرس")):
+            Inbound.objects.create(contact=c, text=t, external_id=f"b{i}")
+            think({"contact": c.pk})
+        self.assertEqual(set(c.outbound.values_list("text", flat=True)), {"انتخاب", "تهران"})
 
 
 class NoLimits(TestCase):

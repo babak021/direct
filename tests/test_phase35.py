@@ -227,22 +227,15 @@ class ReadyFiles(TestCase):
         self.assertEqual((r.messages, bool(r.voice), r.active), ([], True, True))
         self.assertFalse(Rule.objects.get(name="t").active)   # its files stay behind, so there is nothing to send yet
 
-    def test_template_comes_back_only_for_its_keyword(self):
+    def test_template_comes_only_for_its_keyword_alone(self):
         from core.models import Setting
         from jobs.models import Job
-        for n, mode in enumerate(("template", "ai")):
+        Rule.objects.create(account=self.wa, name="قیمت", trigger="dm", keywords=["قیمت"], messages=["لیست"])
+        for mode in ("template", "ai"):
             Setting.put("mode_wa", mode)
-            Outbound.objects.all().delete()
             c = Contact.objects.create(account=self.wa, external_id=f"{mode}@s", last_inbound=timezone.now())
-            for i in range(3):   # the word inside a sentence: once, also after the template was deleted and made again
-                if i != 1:
-                    Rule.objects.filter(name="قیمت").delete()
-                    Rule.objects.create(account=self.wa, name="قیمت", trigger="dm", keywords=["قیمت"], messages=["لیست"])
-                Contact.objects.filter(pk=c.pk).update(human=False)   # the operator switched the bot on again
-                Inbound.objects.create(contact=c, text="سلام قیمت چنده", external_id=f"r{n}{i}")
+            for i, (text, sent) in enumerate((("سلام قیمت چنده", 0), ("قیمت", 1), ("قیمت", 2))):
+                Inbound.objects.create(contact=c, text=text, external_id=f"{mode}{i}")
                 think({"contact": c.pk})
-            self.assertEqual(list(c.outbound.values_list("text", flat=True)), ["لیست"], mode)
-            Inbound.objects.create(contact=c, text="قیمت", external_id=f"k{n}")
-            think({"contact": c.pk})
-            self.assertEqual(list(c.outbound.values_list("text", flat=True)), ["لیست"] * 2, mode)
-        self.assertEqual(Job.objects.filter(kind="ai").count(), 2)
+                self.assertEqual(list(c.outbound.values_list("text", flat=True)), ["لیست"] * sent, mode)
+        self.assertEqual(Job.objects.filter(kind="ai").count(), 1)   # the sentence went to the model

@@ -173,13 +173,9 @@ def _remind(rule, c, b, kind, comment_id):
     _queue(c, items, b, kind, rule.instant)
 
 
-def _asked_for(rules, c, dms):
-    """WhatsApp/Telegram: the template whose keyword this person sent. The word alone brings it every time; a sentence that
-    merely contains it only the first time, so a normal conversation does not repeat the template."""
-    rules = [r for r in rules if "dm" in r.triggers() and r.keywords]
-    alone = next((r for r in rules for i in dms if engine.is_keyword(r, i.text)), None)
-    got, text = c.state.get("tpl_sent") or [], " ".join(i.text for i in dms)
-    return alone or next((r for r in rules if engine.matches(r, text) and r.name not in got and not _repeat_blocked(r, c)), None)
+def _asked_for(rules, dms):
+    """WhatsApp/Telegram: the template whose keyword was sent as a message of its own. A sentence containing the word never counts."""
+    return next((r for r in rules if "dm" in r.triggers() for i in dms if engine.is_keyword(r, i.text)), None)
 
 
 def _queue(c, items, b, kind, instant, run=None, deadline=None):
@@ -267,7 +263,7 @@ def think(p):
     comments = [i for i in new if i.kind in ("comment", "live")]
     dms = [i for i in new if i.kind not in ("comment", "live")]
     chat = c.account.kind in ("tg", "wa")
-    asked = _asked_for(rules, c, dms) if chat else None
+    asked = _asked_for(rules, dms) if chat else None
     if c.human and not asked:   # handed to a person: the bot is silent, except for a template asked for by its keyword
         return
     jobs = [(i.kind, i.text, i.media_id, i.comment_id, i.external_id) for i in comments]
@@ -312,7 +308,8 @@ def think(p):
             _queue(c, [{"action": "dm", "text": engine.render(stepped["text"], c), "extra": {"buttons": stepped["buttons"]} if stepped["buttons"] else {}}],
                    b, kind, False)
             continue
-        rule = asked or engine.pick(rules, kind, text, media_id)   # a keyword in the very first message beats the welcome text
+        # a keyword as the very first message beats the welcome text; in a chat a keyword template comes only through `asked`
+        rule = asked or engine.pick([r for r in rules if not (chat and r.keywords and "dm" in r.triggers())], kind, text, media_id)
         got = c.state.get("tpl_sent") or []   # names, kept on the contact: a template that was deleted and made again is not sent twice either
         if rule and chat and not asked and Setting.get(f"mode_{c.account.kind}") == "ai" and (rule.name in got or _repeat_blocked(rule, c)):
             rule = None   # the model answers instead; only the keyword itself brings a WhatsApp/Telegram template back
